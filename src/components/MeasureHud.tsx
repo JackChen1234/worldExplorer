@@ -8,6 +8,7 @@ interface MeasureHudProps {
   mode: MeasureMode;
   points: Array<[number, number]>;
   userLocation: UserLocation | null;
+  onChangeMode: (mode: Exclude<MeasureMode, 'off'>) => void;
   onUndo: () => void;
   onClear: () => void;
   onExit: () => void;
@@ -37,6 +38,7 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
   mode,
   points,
   userLocation,
+  onChangeMode,
   onUndo,
   onClear,
   onExit,
@@ -75,6 +77,30 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
     ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
     : 'bg-slate-100 text-slate-700 hover:bg-slate-200';
 
+  const modeOptions: Array<{
+    id: Exclude<MeasureMode, 'off'>;
+    label: string;
+    icon: typeof Ruler;
+    activeClass: string;
+  }> = [
+    {
+      id: 'distance',
+      label: '测距',
+      icon: Ruler,
+      activeClass: isDark
+        ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+        : 'bg-blue-50 text-blue-700 border-blue-300',
+    },
+    {
+      id: 'area',
+      label: '测面积',
+      icon: Square,
+      activeClass: isDark
+        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+        : 'bg-emerald-50 text-emerald-700 border-emerald-300',
+    },
+  ];
+
   return (
     <div
       className={`fixed bottom-5 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] min-w-[320px] -translate-x-1/2 flex-col gap-2 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl ${
@@ -83,23 +109,29 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
           : 'border-slate-200/90 bg-white/95 text-slate-800'
       }`}
     >
-      <div className="flex items-center justify-between gap-4">
-        <div
-          className={`flex items-center gap-2 text-xs font-semibold ${
-            isDark ? 'text-slate-100' : 'text-slate-800'
-          }`}
-        >
-          {mode === 'distance' ? (
-            <>
-              <Ruler className={`h-4 w-4 ${isDark ? 'text-sky-400' : 'text-blue-600'}`} />
-              <span>测距模式（点击地图添加路径点）</span>
-            </>
-          ) : (
-            <>
-              <Square className={`h-4 w-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
-              <span>测面积模式（点击地图绘制闭合多边形）</span>
-            </>
-          )}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5">
+          {modeOptions.map((opt) => {
+            const Icon = opt.icon;
+            const active = mode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeMode(opt.id)}
+                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                  active
+                    ? opt.activeClass
+                    : isDark
+                      ? 'border-transparent text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                      : 'border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"

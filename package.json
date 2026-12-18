@@ -10,7 +10,12 @@
     "preview": "vite preview",
     "test": "node scripts/run-tests.mjs",
     "electron:dev": "electron .",
-    "electron:build:win": "npm run build && electron-builder --win --x64"
+    "electron:build": "npm run build && electron-builder --mac",
+    "electron:build:win": "npm run build && electron-builder --win --x64",
+    "pack:mac": "bash scripts/pack.sh mac",
+    "pack:win": "bash scripts/pack.sh win",
+    "pack:exe": "bash scripts/pack.sh exe",
+    "pack:all": "bash scripts/pack.sh all"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -43,6 +48,14 @@
       "dist/**/*",
       "electron/**/*"
     ],
+    "mac": {
+      "category": "public.app-category.reference",
+      "target": [
+        "dmg",
+        "dir"
+      ],
+      "identity": null
+    },
     "win": {
       "target": [
         "nsis",

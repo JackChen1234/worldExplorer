@@ -9,9 +9,11 @@ import type {
   OverlayLayersState,
   ReverseLookupResult,
   SavedPlace,
+  StateInfo,
   UserLocation,
 } from '../types/map';
 import { BASE_MAP_OPTIONS } from '../data/categories';
+import { US_STATES } from '../data/states';
 import { buildBaseStyleSpec } from '../map/mapStyles';
 import {
   buildClickedPopupElement,
@@ -46,6 +48,7 @@ interface UsaMapProps {
   overlays: OverlayLayersState;
   entities: MapEntity[];
   selectedEntity: MapEntity | null;
+  selectedStateName?: string | null;
   matchupOpponent: MapEntity | null;
   savedPlaces: SavedPlace[];
   showFavoritesRoute: boolean;
@@ -64,6 +67,7 @@ interface UsaMapProps {
     lng: number;
   }) => void;
   onSelectEntity: (entity: MapEntity) => void;
+  onSelectState?: (state: StateInfo) => void;
   onAddMeasurePoint: (lng: number, lat: number) => void;
   onViewStateChange: (state: {
     zoom: number;
@@ -79,6 +83,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   overlays,
   entities,
   selectedEntity,
+  selectedStateName = null,
   matchupOpponent,
   savedPlaces,
   showFavoritesRoute,
@@ -92,6 +97,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   onMapClickBlank,
   onMapContextMenu,
   onSelectEntity,
+  onSelectState,
   onAddMeasurePoint,
   onViewStateChange,
 }) => {
@@ -109,6 +115,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     overlays,
     entities,
     selectedEntity,
+    selectedStateName,
     matchupOpponent,
     savedPlaces,
     showFavoritesRoute,
@@ -122,6 +129,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     overlays,
     entities,
     selectedEntity,
+    selectedStateName,
     matchupOpponent,
     savedPlaces,
     showFavoritesRoute,
@@ -134,6 +142,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     onClosePopup,
     onSavePopupPlace,
     onSelectEntity,
+    onSelectState,
     onMapClickBlank,
     onMapContextMenu,
     onAddMeasurePoint,
@@ -143,6 +152,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     onClosePopup,
     onSavePopupPlace,
     onSelectEntity,
+    onSelectState,
     onMapClickBlank,
     onMapContextMenu,
     onAddMeasurePoint,
@@ -299,6 +309,25 @@ export const UsaMap: React.FC<UsaMapProps> = ({
         }
       }
 
+      if (
+        syncStateRef.current.overlays.states &&
+        map.getZoom() < 9 &&
+        map.getLayer('us-states-fill') &&
+        callbacksRef.current.onSelectState
+      ) {
+        const stateFeatures = map.queryRenderedFeatures(e.point, {
+          layers: ['us-states-fill'],
+        });
+        const stateName = stateFeatures[0]?.properties?.name as string | undefined;
+        if (stateName) {
+          const matchedState = US_STATES.find((s) => s.nameEn === stateName);
+          if (matchedState) {
+            callbacksRef.current.onSelectState(matchedState);
+            return;
+          }
+        }
+      }
+
       callbacksRef.current.onMapClickBlank(e.lngLat.lat, e.lngLat.lng);
     });
 
@@ -346,9 +375,9 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current || !map.getStyle()) return;
-    syncBoundariesAnd3D(map, baseStyle, overlays, isDark);
+    syncBoundariesAnd3D(map, baseStyle, overlays, isDark, selectedStateName);
     syncFlagsRegionsAndCities(map, overlays, isDark, networkMode);
-  }, [overlays.states, overlays.flags, baseStyle, isDark, networkMode]);
+  }, [overlays.states, overlays.flags, baseStyle, isDark, networkMode, selectedStateName]);
 
   // 2. 经纬线、昼夜晨昏线与气象雷达/城市天气按需同步
   useEffect(() => {

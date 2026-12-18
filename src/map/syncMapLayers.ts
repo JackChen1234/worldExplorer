@@ -31,7 +31,13 @@ export async function syncAllMapLayers(
 
   const isDark = isDarkBaseStyle(state.baseStyle);
 
-  syncBoundariesAnd3D(map, state.baseStyle, state.overlays, isDark);
+  syncBoundariesAnd3D(
+    map,
+    state.baseStyle,
+    state.overlays,
+    isDark,
+    state.selectedStateName
+  );
   syncFlagsRegionsAndCities(map, state.overlays, isDark, state.networkMode);
   syncEntitiesAndMatchup(
     map,

@@ -16,6 +16,7 @@ export interface MapSyncState {
   overlays: OverlayLayersState;
   entities: MapEntity[];
   selectedEntity: MapEntity | null;
+  selectedStateName: string | null;
   matchupOpponent: MapEntity | null;
   savedPlaces: SavedPlace[];
   showFavoritesRoute: boolean;

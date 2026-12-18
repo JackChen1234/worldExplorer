@@ -491,7 +491,9 @@ export function App() {
         overlays={overlays}
         entities={MAP_ENTITIES}
         selectedEntity={selectedEntity}
+        selectedStateName={selectedState?.nameEn ?? null}
         matchupOpponent={matchupOpponent}
+        onSelectState={handleSelectState}
         savedPlaces={savedPlaces}
         showFavoritesRoute={showFavoritesRoute}
         userLocation={userLocation}
@@ -672,6 +674,7 @@ export function App() {
         mode={measureMode}
         points={measurePoints}
         userLocation={userLocation}
+        onChangeMode={(nextMode) => setMeasureMode(nextMode)}
         onUndo={() => setMeasurePoints((prev) => prev.slice(0, -1))}
         onClear={() => setMeasurePoints([])}
         onExit={() => {

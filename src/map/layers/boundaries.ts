@@ -7,12 +7,13 @@ import {
 } from '../../utils/geo';
 import { setVisibility } from './shared';
 
-/** 同步 3D 建筑白模与大洲/国家/美国州边界图层 */
+/** 同步 3D 建筑白模与大洲/国家/美国州边界及州选中高亮图层 */
 export function syncBoundariesAnd3D(
   map: maplibregl.Map,
   baseStyle: BaseMapStyleId,
   ov: OverlayLayersState,
-  isDark: boolean
+  isDark: boolean,
+  selectedStateName: string | null = null
 ) {
   if (map.getSource('openfreemap') && !map.getLayer('3d-buildings')) {
     map.addLayer({
@@ -129,8 +130,34 @@ export function syncBoundariesAnd3D(
   );
   setVisibility(map, 'countries-line', ov.states);
 
+  const highlightFilter: maplibregl.FilterSpecification = [
+    '==',
+    ['get', 'name'],
+    selectedStateName ?? '',
+  ];
+
   if (!map.getSource('us-states')) {
     map.addSource('us-states', { type: 'geojson', data: getUsStatesGeoJSON() });
+    // 透明填充层用于中低缩放级别下拾取点击的美国州
+    map.addLayer({
+      id: 'us-states-fill',
+      type: 'fill',
+      source: 'us-states',
+      paint: {
+        'fill-color': '#38bdf8',
+        'fill-opacity': 0,
+      },
+    });
+    map.addLayer({
+      id: 'us-states-highlight',
+      type: 'fill',
+      source: 'us-states',
+      filter: highlightFilter,
+      paint: {
+        'fill-color': isDark ? '#38bdf8' : '#2563eb',
+        'fill-opacity': isDark ? 0.22 : 0.16,
+      },
+    });
     map.addLayer({
       id: 'us-states-line',
       type: 'line',
@@ -141,6 +168,43 @@ export function syncBoundariesAnd3D(
         'line-opacity': 0.5,
       },
     });
+    map.addLayer({
+      id: 'us-states-highlight-line',
+      type: 'line',
+      source: 'us-states',
+      filter: highlightFilter,
+      paint: {
+        'line-color': isDark ? '#38bdf8' : '#2563eb',
+        'line-width': 2.2,
+        'line-opacity': 0.9,
+      },
+    });
+  } else {
+    if (map.getLayer('us-states-highlight')) {
+      map.setFilter('us-states-highlight', highlightFilter);
+      map.setPaintProperty(
+        'us-states-highlight',
+        'fill-color',
+        isDark ? '#38bdf8' : '#2563eb'
+      );
+      map.setPaintProperty(
+        'us-states-highlight',
+        'fill-opacity',
+        isDark ? 0.22 : 0.16
+      );
+    }
+    if (map.getLayer('us-states-highlight-line')) {
+      map.setFilter('us-states-highlight-line', highlightFilter);
+      map.setPaintProperty(
+        'us-states-highlight-line',
+        'line-color',
+        isDark ? '#38bdf8' : '#2563eb'
+      );
+    }
   }
+
+  setVisibility(map, 'us-states-fill', ov.states);
+  setVisibility(map, 'us-states-highlight', ov.states);
   setVisibility(map, 'us-states-line', ov.states);
+  setVisibility(map, 'us-states-highlight-line', ov.states);
 }
