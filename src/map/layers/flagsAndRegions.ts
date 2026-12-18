@@ -44,7 +44,8 @@ function registerCountryFlagSprites(
   items: typeof WORLD_CAPITALS,
   prefix: string,
   useCountryName: boolean,
-  networkMode: MapNetworkMode
+  networkMode: MapNetworkMode,
+  isDark: boolean
 ) {
   for (const item of items) {
     const code = item.countryCode.toUpperCase();
@@ -53,7 +54,7 @@ function registerCountryFlagSprites(
     const cachedImg = flagImageCache.get(code) || null;
 
     if (!map.hasImage(spriteId)) {
-      const sprite = createFlagLabelImageData(cachedImg, code, labelText);
+      const sprite = createFlagLabelImageData(cachedImg, code, labelText, undefined, isDark);
       map.addImage(spriteId, sprite, { pixelRatio: SPRITE_DPR });
     }
 
@@ -74,7 +75,7 @@ function registerCountryFlagSprites(
             if (!map.hasImage(id)) continue;
             const txt = asCountry ? entry.countryZh : entry.nameZh;
             try {
-              map.updateImage(id, createFlagLabelImageData(img, code, txt));
+              map.updateImage(id, createFlagLabelImageData(img, code, txt, undefined, isDark));
             } catch {
               // ignore if map disposed
             }
@@ -100,7 +101,7 @@ export function syncFlagsRegionsAndCities(
   networkMode: MapNetworkMode
 ) {
   // 1. 国家国旗 + 国家名（置于每个国家地图中心，全图视角清晰可见）
-  registerCountryFlagSprites(map, WORLD_CAPITALS, 'country-flag', true, networkMode);
+  registerCountryFlagSprites(map, WORLD_CAPITALS, 'country-flag', true, networkMode, isDark);
   if (!map.getSource('world-country-flags')) {
     map.addSource('world-country-flags', {
       type: 'geojson',
@@ -132,12 +133,13 @@ export function syncFlagsRegionsAndCities(
   setVisibility(map, 'world-country-flags-label', ov.flags);
 
   // 2. 首都点位与首都中文名称（不含国旗，zoom >= 2.5 显示于首都坐标处）
+  const capitalColor = isDark ? '#fca5a5' : '#991b1b';
   for (const c of WORLD_CAPITALS) {
     const capSpriteId = `cap-name-${c.id}`;
     if (!map.hasImage(capSpriteId)) {
       map.addImage(
         capSpriteId,
-        createTextLabelImageData(`★ ${c.nameZh}`, '#fde68a'),
+        createTextLabelImageData(`★ ${c.nameZh}`, capitalColor, isDark),
         { pixelRatio: SPRITE_DPR }
       );
     }
@@ -160,9 +162,9 @@ export function syncFlagsRegionsAndCities(
       source: 'world-capitals',
       minzoom: 2.4,
       paint: {
-        'circle-radius': 2.4,
-        'circle-color': '#fde047',
-        'circle-stroke-color': '#0f172a',
+        'circle-radius': 2.5,
+        'circle-color': isDark ? '#f87171' : '#dc2626',
+        'circle-stroke-color': '#ffffff',
         'circle-stroke-width': 1,
       },
     });
@@ -185,7 +187,7 @@ export function syncFlagsRegionsAndCities(
   setVisibility(map, 'world-capitals-label', ov.flags);
 
   // 3. 主要城市（zoom >= 4.0）
-  registerCountryFlagSprites(map, WORLD_MAJOR_CITIES, 'major-city', false, networkMode);
+  registerCountryFlagSprites(map, WORLD_MAJOR_CITIES, 'major-city', false, networkMode, isDark);
   if (!map.getSource('world-major-cities')) {
     map.addSource('world-major-cities', {
       type: 'geojson',
@@ -205,8 +207,8 @@ export function syncFlagsRegionsAndCities(
       minzoom: 4.0,
       paint: {
         'circle-radius': 2.2,
-        'circle-color': '#93c5fd',
-        'circle-stroke-color': '#0f172a',
+        'circle-color': isDark ? '#93c5fd' : '#0284c7',
+        'circle-stroke-color': '#ffffff',
         'circle-stroke-width': 1,
       },
     });
@@ -231,7 +233,7 @@ export function syncFlagsRegionsAndCities(
   for (const port of WORLD_PORTS) {
     const id = `port-sprite-${port.id}`;
     if (!map.hasImage(id)) {
-      map.addImage(id, createPortLabelImageData(port.nameZh), {
+      map.addImage(id, createPortLabelImageData(port.nameZh, isDark), {
         pixelRatio: SPRITE_DPR,
       });
     }

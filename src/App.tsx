@@ -483,7 +483,10 @@ export function App() {
     : 'border-slate-200/90 bg-white/92 text-slate-800 hover:bg-white';
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden select-none bg-slate-950">
+    <div
+      data-theme={isDark ? 'dark' : 'light'}
+      className="relative h-screen w-screen overflow-hidden select-none bg-slate-950"
+    >
       {/* 底层全屏地图画布 (z-0) */}
       <UsaMap
         baseStyle={baseStyle}

@@ -11,15 +11,14 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  font-family: "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
 }
 
-/* 自定义细滚动条（适配 Windows） */
+/* 自定义细滚动条（适配 Windows / macOS） */
 .custom-scrollbar::-webkit-scrollbar,
 ::-webkit-scrollbar {
   width: 5px;
@@ -39,7 +38,7 @@ body,
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover,
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(100, 116, 139, 0.6);
 }
 
 /* 隐藏分类药丸条原生横向滚动条 */
@@ -74,7 +73,7 @@ body,
   background: rgba(15, 23, 42, 0.72) !important;
   color: #94a3b8 !important;
   backdrop-filter: blur(8px);
-  border-top-left-radius: 6px;
+  border-top-left-radius: 8px;
 }
 
 .maplibregl-ctrl-attrib a {
@@ -82,14 +81,32 @@ body,
 }
 
 .maplibregl-ctrl-scale {
-  background: rgba(15, 23, 42, 0.78) !important;
+  background: rgba(15, 23, 42, 0.76) !important;
   border-color: rgba(148, 163, 184, 0.5) !important;
   color: #cbd5e1 !important;
   font-size: 10px !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
   backdrop-filter: blur(8px);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 1px 6px !important;
+}
+
+/* 浅色底图下归属条与比例尺同步切换为通透毛玻璃浅色样式 */
+[data-theme="light"] .maplibregl-ctrl-attrib {
+  background: rgba(255, 255, 255, 0.84) !important;
+  color: #64748b !important;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] .maplibregl-ctrl-attrib a {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .maplibregl-ctrl-scale {
+  background: rgba(255, 255, 255, 0.86) !important;
+  border-color: rgba(100, 116, 139, 0.55) !important;
+  color: #334155 !important;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.08);
 }
 
 @keyframes markerPulse {

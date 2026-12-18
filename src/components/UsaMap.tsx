@@ -383,12 +383,13 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current || !map.getStyle()) return;
-    void syncGeoAndWeather(map, overlays);
+    void syncGeoAndWeather(map, overlays, isDark);
   }, [
     overlays.geoLines,
     overlays.terminator,
     overlays.weatherRadar,
     overlays.weatherCities,
+    isDark,
   ]);
 
   // 3. 实体聚合、热力图与对阵弧线按需同步（仅在实体相关开关或选中项变化时重建）
@@ -414,16 +415,17 @@ export const UsaMap: React.FC<UsaMapProps> = ({
       syncStateRef.current.overlays,
       entities,
       selectedEntity,
-      matchupOpponent
+      matchupOpponent,
+      isDark
     );
-  }, [entityOverlaySig, entities, selectedEntity, matchupOpponent]);
+  }, [entityOverlaySig, entities, selectedEntity, matchupOpponent, isDark]);
 
   // 4. 收藏标点与串联路线按需同步
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current || !map.getStyle()) return;
-    syncSavedPlacesAndRoute(map, savedPlaces, showFavoritesRoute);
-  }, [savedPlaces, showFavoritesRoute]);
+    syncSavedPlacesAndRoute(map, savedPlaces, showFavoritesRoute, isDark);
+  }, [savedPlaces, showFavoritesRoute, isDark]);
 
   // 5. 用户定位与测距/测面按需同步
   useEffect(() => {

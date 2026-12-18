@@ -4,7 +4,7 @@ export const SPRITE_DPR =
     : 2;
 
 const CJK_FONT_FAMILY =
-  '"Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Segoe UI Variable", "Segoe UI", sans-serif';
+  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", sans-serif';
 
 export interface SpriteImageData {
   width: number;
@@ -12,7 +12,7 @@ export interface SpriteImageData {
   data: Uint8Array;
 }
 
-const MAX_SPRITE_CACHE_SIZE = 400;
+const MAX_SPRITE_CACHE_SIZE = 600;
 const spriteCache = new Map<string, SpriteImageData>();
 let sharedMeasureCtx: CanvasRenderingContext2D | null = null;
 
@@ -44,19 +44,21 @@ function getCachedSprite(
 }
 
 /**
- * 生成「国旗 + 主副标题」复合标签的 RGBA 像素数据
+ * 生成「国旗 + 主副标题」复合标签的 RGBA 像素数据（按深浅底图自适应文字与描边光晕）
  * @param flagImg 已加载的国旗图片；未加载完成时回退绘制国家代码徽章
  * @param countryCode 国家二字代码（如 CN、US）
  * @param primaryText 主标签文字
  * @param secondaryText 可选副标签文字
+ * @param isDark 当前是否为深色底图
  */
 export function createFlagLabelImageData(
   flagImg: HTMLImageElement | null,
   countryCode: string,
   primaryText: string,
-  secondaryText?: string
+  secondaryText?: string,
+  isDark = false
 ): SpriteImageData {
-  const primaryFont = `600 10.5px ${CJK_FONT_FAMILY}`;
+  const primaryFont = `600 11px ${CJK_FONT_FAMILY}`;
   const secondaryFont = `400 9.5px ${CJK_FONT_FAMILY}`;
 
   const mCtx = getMeasureContext();
@@ -72,12 +74,12 @@ export function createFlagLabelImageData(
 
   const flagW = 14;
   const flagH = 10;
-  const flagGap = 4;
+  const flagGap = 4.5;
   const padX = 3;
-  const padY = 2;
+  const padY = 2.5;
 
   const logicalW = padX * 2 + flagW + flagGap + primaryW + secGap + secondaryW;
-  const logicalH = 14 + padY * 2;
+  const logicalH = 15 + padY * 2;
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(logicalW * SPRITE_DPR);
@@ -90,53 +92,54 @@ export function createFlagLabelImageData(
   const flagY = (logicalH - flagH) / 2;
 
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1;
+  ctx.shadowColor = isDark ? 'rgba(0, 0, 0, 0.55)' : 'rgba(15, 23, 42, 0.22)';
+  ctx.shadowBlur = 2.5;
+  ctx.shadowOffsetY = 0.8;
   if (flagImg && flagImg.complete && flagImg.naturalWidth > 0) {
     ctx.beginPath();
     ctx.roundRect(flagX, flagY, flagW, flagH, 1.5);
     ctx.clip();
     ctx.drawImage(flagImg, flagX, flagY, flagW, flagH);
   } else {
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = isDark ? '#1e293b' : '#334155';
     ctx.beginPath();
     ctx.roundRect(flagX, flagY, flagW, flagH, 1.5);
     ctx.fill();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 6.5px "Segoe UI", sans-serif';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 6.5px -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(countryCode.toUpperCase(), flagX + flagW / 2, flagY + flagH / 2 + 0.3);
   }
   ctx.restore();
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.5)' : 'rgba(15, 23, 42, 0.2)';
   ctx.lineWidth = 0.6;
   ctx.beginPath();
   ctx.roundRect(flagX, flagY, flagW, flagH, 1.5);
   ctx.stroke();
 
-  const textY = logicalH / 2 + 0.5;
+  const textY = logicalH / 2 + 0.4;
   const primaryX = flagX + flagW + flagGap;
+  const haloColor = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.94)';
 
   ctx.font = primaryFont;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(10, 15, 28, 0.92)';
-  ctx.lineWidth = 2.8;
+  ctx.strokeStyle = haloColor;
+  ctx.lineWidth = isDark ? 2.2 : 2.4;
   ctx.strokeText(primaryText, primaryX, textY);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = isDark ? '#f1f5f9' : '#1e293b';
   ctx.fillText(primaryText, primaryX, textY);
 
   if (secondaryText) {
     const secX = primaryX + primaryW + secGap;
     ctx.font = secondaryFont;
-    ctx.strokeStyle = 'rgba(10, 15, 28, 0.9)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = haloColor;
+    ctx.lineWidth = 2.0;
     ctx.strokeText(secondaryText, secX, textY + 0.2);
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = isDark ? '#cbd5e1' : '#475569';
     ctx.fillText(secondaryText, secX, textY + 0.2);
   }
 
@@ -149,22 +152,25 @@ export function createFlagLabelImageData(
 }
 
 /**
- * 生成带深色描边的纯中文/文字标签 Sprite（内置 LRU 缓存，切底图时直接复用）
+ * 生成带自适应光晕描边的纯中文/文字标签 Sprite（按深浅底图分别缓存，切底图时直接复用）
  * @param label 标签文字
- * @param textColor 文字颜色，默认 '#f8fafc'
+ * @param textColor 文字颜色（不传时按深浅底图自动选用）
+ * @param isDark 当前是否为深色底图
  */
 export function createTextLabelImageData(
   label: string,
-  textColor = '#f8fafc'
+  textColor?: string,
+  isDark = false
 ): SpriteImageData {
-  return getCachedSprite(`text:${textColor}:${label}`, () => {
-    const font = `500 10.5px ${CJK_FONT_FAMILY}`;
+  const resolvedColor = textColor ?? (isDark ? '#f1f5f9' : '#1e293b');
+  return getCachedSprite(`text:${isDark ? 'd' : 'l'}:${resolvedColor}:${label}`, () => {
+    const font = `600 10.5px ${CJK_FONT_FAMILY}`;
     const mCtx = getMeasureContext();
     mCtx.font = font;
     const textWidth = Math.ceil(mCtx.measureText(label).width);
 
     const padX = 4;
-    const padY = 2;
+    const padY = 2.5;
     const logicalW = textWidth + padX * 2;
     const logicalH = 14 + padY * 2;
 
@@ -179,12 +185,12 @@ export function createTextLabelImageData(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
-    ctx.lineWidth = 2.8;
-    ctx.strokeText(label, logicalW / 2, logicalH / 2 + 0.5);
+    ctx.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.95)';
+    ctx.lineWidth = isDark ? 2.1 : 2.3;
+    ctx.strokeText(label, logicalW / 2, logicalH / 2 + 0.4);
 
-    ctx.fillStyle = textColor;
-    ctx.fillText(label, logicalW / 2, logicalH / 2 + 0.5);
+    ctx.fillStyle = resolvedColor;
+    ctx.fillText(label, logicalW / 2, logicalH / 2 + 0.4);
 
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     return {
@@ -231,21 +237,25 @@ export function createShortBadgeImageData(shortName: string): SpriteImageData {
 }
 
 /**
- * 生成国际港口胶囊标签 Sprite
+ * 生成国际港口胶囊标签 Sprite（适配深浅底图）
  * @param label 港口中文名称
+ * @param isDark 当前是否为深色底图
  */
-export function createPortLabelImageData(label: string): SpriteImageData {
-  return getCachedSprite(`port:${label}`, () => {
+export function createPortLabelImageData(
+  label: string,
+  isDark = false
+): SpriteImageData {
+  return getCachedSprite(`port:${isDark ? 'd' : 'l'}:${label}`, () => {
     const font = `500 10px ${CJK_FONT_FAMILY}`;
     const text = `⚓ ${label}`;
     const mCtx = getMeasureContext();
     mCtx.font = font;
     const textWidth = Math.ceil(mCtx.measureText(text).width);
 
-    const padX = 5;
+    const padX = 5.5;
     const padY = 2;
     const logicalW = textWidth + padX * 2;
-    const logicalH = 13 + padY * 2;
+    const logicalH = 14 + padY * 2;
 
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(logicalW * SPRITE_DPR);
@@ -254,19 +264,19 @@ export function createPortLabelImageData(label: string): SpriteImageData {
     const ctx = canvas.getContext('2d')!;
     ctx.scale(SPRITE_DPR, SPRITE_DPR);
 
-    ctx.fillStyle = 'rgba(8, 47, 73, 0.86)';
+    ctx.fillStyle = isDark ? 'rgba(8, 47, 73, 0.86)' : 'rgba(240, 249, 255, 0.92)';
     ctx.beginPath();
-    ctx.roundRect(0.5, 0.5, logicalW - 1, logicalH - 1, 4);
+    ctx.roundRect(0.5, 0.5, logicalW - 1, logicalH - 1, 5);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
-    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.35)';
+    ctx.lineWidth = 0.8;
     ctx.stroke();
 
     ctx.font = font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#bae6fd';
-    ctx.fillText(text, logicalW / 2, logicalH / 2 + 0.5);
+    ctx.fillStyle = isDark ? '#bae6fd' : '#0369a1';
+    ctx.fillText(text, logicalW / 2, logicalH / 2 + 0.4);
 
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     return {

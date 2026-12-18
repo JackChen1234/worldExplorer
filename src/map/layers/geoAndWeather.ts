@@ -23,7 +23,8 @@ let weatherCitiesLoading = false;
 /** 同步经纬参考线、昼夜晨昏线、实时降水雷达与全球城市天气图层 */
 export async function syncGeoAndWeather(
   map: maplibregl.Map,
-  ov: OverlayLayersState
+  ov: OverlayLayersState,
+  isDark = false
 ) {
   if (!map.getSource('geo-lines')) {
     map.addSource('geo-lines', {
@@ -35,10 +36,10 @@ export async function syncGeoAndWeather(
       type: 'line',
       source: 'geo-lines',
       paint: {
-        'line-color': '#38bdf8',
+        'line-color': isDark ? '#38bdf8' : '#0284c7',
         'line-width': 0.9,
         'line-dasharray': [5, 5],
-        'line-opacity': 0.42,
+        'line-opacity': isDark ? 0.42 : 0.3,
       },
     });
   }
@@ -47,11 +48,12 @@ export async function syncGeoAndWeather(
   // 经纬参考线中文名称标注
   if (!map.getSource('geo-lines-labels')) {
     const geoLabels = getGeoReferenceLabelsGeoJSON();
+    const geoLabelColor = isDark ? '#7dd3fc' : '#0369a1';
     for (const f of geoLabels.features) {
       const id = String(f.properties?.id || '');
       const label = String(f.properties?.label || '');
       if (id && !map.hasImage(id)) {
-        map.addImage(id, createTextLabelImageData(label, '#7dd3fc'), {
+        map.addImage(id, createTextLabelImageData(label, geoLabelColor, isDark), {
           pixelRatio: SPRITE_DPR,
         });
       }
@@ -89,26 +91,30 @@ export async function syncGeoAndWeather(
         id: 'terminator-fill',
         type: 'fill',
         source: 'terminator',
-        paint: { 'fill-color': '#020617', 'fill-opacity': 0.34 },
+        paint: {
+          'fill-color': '#0f172a',
+          'fill-opacity': isDark ? 0.34 : 0.2,
+        },
       });
       map.addLayer({
         id: 'terminator-line',
         type: 'line',
         source: 'terminator',
         paint: {
-          'line-color': '#f59e0b',
-          'line-width': 1.5,
-          'line-opacity': 0.65,
+          'line-color': isDark ? '#f59e0b' : '#d97706',
+          'line-width': 1.4,
+          'line-opacity': isDark ? 0.65 : 0.55,
         },
       });
     }
 
     const termLabels = getTerminatorLabelsGeoJSON();
+    const termLabelColor = isDark ? '#fcd34d' : '#b45309';
     for (const f of termLabels.features) {
       const id = String(f.properties?.id || '');
       const label = String(f.properties?.label || '');
       if (id && !map.hasImage(id)) {
-        map.addImage(id, createTextLabelImageData(label, '#fcd34d'), {
+        map.addImage(id, createTextLabelImageData(label, termLabelColor, isDark), {
           pixelRatio: SPRITE_DPR,
         });
       }
@@ -161,6 +167,7 @@ export async function syncGeoAndWeather(
     try {
       const weatherList = await fetchCitiesWeather(WORLD_CAPITALS.slice(0, 16));
       if (map.getStyle() && !map.getSource('weather-cities')) {
+        const weatherColor = isDark ? '#7dd3fc' : '#0369a1';
         const weatherGeo: GeoJSON.FeatureCollection = {
           type: 'FeatureCollection',
           features: weatherList.map((w) => {
@@ -168,7 +175,7 @@ export async function syncGeoAndWeather(
             if (!map.hasImage(spriteId)) {
               map.addImage(
                 spriteId,
-                createTextLabelImageData(`${w.city.nameZh} ${w.weather.temperature}°C`, '#7dd3fc'),
+                createTextLabelImageData(`${w.city.nameZh} ${w.weather.temperature}°C`, weatherColor, isDark),
                 { pixelRatio: SPRITE_DPR }
               );
             }

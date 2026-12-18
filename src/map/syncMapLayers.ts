@@ -44,14 +44,15 @@ export async function syncAllMapLayers(
     state.overlays,
     state.entities,
     state.selectedEntity,
-    state.matchupOpponent
+    state.matchupOpponent,
+    isDark
   );
-  syncSavedPlacesAndRoute(map, state.savedPlaces, state.showFavoritesRoute);
+  syncSavedPlacesAndRoute(map, state.savedPlaces, state.showFavoritesRoute, isDark);
   syncLocationAndMeasure(
     map,
     state.userLocation,
     state.measureMode,
     state.measurePoints
   );
-  await syncGeoAndWeather(map, state.overlays);
+  await syncGeoAndWeather(map, state.overlays, isDark);
 }

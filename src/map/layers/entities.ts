@@ -14,16 +14,20 @@ export function syncEntitiesAndMatchup(
   ov: OverlayLayersState,
   entities: MapEntity[],
   selectedEntity: MapEntity | null,
-  matchupOpponent: MapEntity | null
+  matchupOpponent: MapEntity | null,
+  isDark = false
 ) {
   const visibleEntities = entities.filter((e) => Boolean(ov[e.category]));
+  const entityLabelColor = isDark ? '#f8fafc' : '#0f172a';
 
   for (const e of visibleEntities) {
     const labelSpriteId = `ent-label-${e.id}`;
     if (!map.hasImage(labelSpriteId)) {
-      map.addImage(labelSpriteId, createTextLabelImageData(e.nameZh, '#f8fafc'), {
-        pixelRatio: SPRITE_DPR,
-      });
+      map.addImage(
+        labelSpriteId,
+        createTextLabelImageData(e.nameZh, entityLabelColor, isDark),
+        { pixelRatio: SPRITE_DPR }
+      );
     }
     const badgeSpriteId = `ent-badge-${e.id}`;
     if (!map.hasImage(badgeSpriteId)) {
@@ -202,13 +206,15 @@ export function syncEntitiesAndMatchup(
 export function syncSavedPlacesAndRoute(
   map: maplibregl.Map,
   savedPlaces: SavedPlace[],
-  showFavoritesRoute: boolean
+  showFavoritesRoute: boolean,
+  isDark = false
 ) {
+  const savedLabelColor = isDark ? '#fcd34d' : '#b45309';
   // spriteId 包含名称，重命名后自动生成新尺寸标签避免残留旧文本
   for (const p of savedPlaces) {
     const spId = `saved-label-${p.id}-${p.name}`;
     if (!map.hasImage(spId)) {
-      map.addImage(spId, createTextLabelImageData(`★ ${p.name}`, '#fcd34d'), {
+      map.addImage(spId, createTextLabelImageData(`★ ${p.name}`, savedLabelColor, isDark), {
         pixelRatio: SPRITE_DPR,
       });
     }
