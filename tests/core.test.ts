@@ -17,7 +17,9 @@ import { wmoCodeToZh } from '../src/services/weatherService';
 import {
   formatSalaryUsd,
   resolveEspnLeaguePath,
+  resolveEspnTeamAbbr,
 } from '../src/services/sportsService';
+import { ENTITY_BY_ID, MAP_ENTITIES } from '../src/data/entities';
 import type { MapEntity } from '../src/types/map';
 
 const SAMPLE_ENTITIES: MapEntity[] = [
@@ -139,9 +141,25 @@ test('weatherService.wmoCodeToZh 与 sportsService 辅助函数正确映射', ()
 
   assert.equal(resolveEspnLeaguePath('nba'), 'basketball/nba');
   assert.equal(resolveEspnLeaguePath('football', 'fb-laliga-rm'), 'soccer/esp.1');
+  assert.equal(resolveEspnLeaguePath('football', 'fb-bundes-bayern'), 'soccer/ger.1');
   assert.equal(resolveEspnLeaguePath('company'), null);
+
+  assert.equal(resolveEspnTeamAbbr({ id: 'nba-gsw', shortName: 'GSW' }), 'gs');
+  assert.equal(resolveEspnTeamAbbr({ id: 'nfl-was', shortName: 'WAS' }), 'wsh');
+  assert.equal(resolveEspnTeamAbbr({ id: 'nba-lal', shortName: 'LAL' }), 'lal');
 
   assert.equal(formatSalaryUsd(undefined), '暂无公开薪资');
   assert.equal(formatSalaryUsd(47_607_350), '$47.61M / 年');
   assert.equal(formatSalaryUsd(500_000), '$500,000 / 年');
+});
+
+test('data.MAP_ENTITIES 实体库完整、无重复 ID 且坐标合法', () => {
+  assert.equal(MAP_ENTITIES.length, 264);
+  assert.equal(Object.keys(ENTITY_BY_ID).length, MAP_ENTITIES.length);
+
+  for (const entity of MAP_ENTITIES) {
+    assert.ok(entity.id.length > 0, '实体 ID 不能为空');
+    assert.ok(entity.lat >= -90 && entity.lat <= 90, `实体 ${entity.id} 纬度越界: ${entity.lat}`);
+    assert.ok(entity.lng >= -180 && entity.lng <= 180, `实体 ${entity.id} 经度越界: ${entity.lng}`);
+  }
 });

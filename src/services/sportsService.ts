@@ -25,11 +25,40 @@ export function resolveEspnLeaguePath(
   if (entityId) {
     if (entityId.startsWith('fb-laliga-')) return 'soccer/esp.1';
     if (entityId.startsWith('fb-epl-')) return 'soccer/eng.1';
-    if (entityId.startsWith('fb-bund-')) return 'soccer/ger.1';
+    if (entityId.startsWith('fb-bundes-') || entityId.startsWith('fb-bund-')) return 'soccer/ger.1';
     if (entityId.startsWith('fb-ligue1-')) return 'soccer/fra.1';
     if (entityId.startsWith('fb-seriea-')) return 'soccer/ita.1';
   }
   return LEAGUE_PATH_MAP[category] ?? null;
+}
+
+/** 部分球队的 ESPN 接口缩写与常规展示缩写不一致，需要显式映射避免 404 */
+const ESPN_ABBR_OVERRIDES: Record<string, string> = {
+  // NBA
+  'nba-gsw': 'gs',
+  'nba-nop': 'no',
+  'nba-nyk': 'ny',
+  'nba-sas': 'sa',
+  'nba-uta': 'utah',
+  'nba-was': 'wsh',
+  // WNBA
+  'wnba-nyl': 'ny',
+  'wnba-lva': 'lv',
+  'wnba-las': 'la',
+  'wnba-con': 'conn',
+  'wnba-gsv': 'gsv',
+  'wnba-was': 'wsh',
+  // NFL
+  'nfl-was': 'wsh',
+  // NHL
+  'nhl-lak': 'la',
+  'nhl-sjs': 'sj',
+  'nhl-tbl': 'tb',
+};
+
+/** 解析球队在 ESPN API 中使用的团队缩写 */
+export function resolveEspnTeamAbbr(entity: Pick<MapEntity, 'id' | 'shortName'>): string {
+  return (ESPN_ABBR_OVERRIDES[entity.id] ?? entity.shortName).toLowerCase();
 }
 
 const MAX_ESPN_CACHE_SIZE = 120;
@@ -93,6 +122,7 @@ function matchEntityByAbbrOrName(
     (e) =>
       e.category === category &&
       (e.shortName.toUpperCase() === normAbbr ||
+        resolveEspnTeamAbbr(e).toUpperCase() === normAbbr ||
         e.nameEn.toLowerCase().includes(normName) ||
         normName.includes(e.nameEn.toLowerCase()))
   );
@@ -108,7 +138,7 @@ export async function fetchTeamSchedule(
   const path = resolveEspnLeaguePath(entity.category, entity.id);
   if (!path) return [];
 
-  const abbr = entity.shortName.toLowerCase();
+  const abbr = resolveEspnTeamAbbr(entity);
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${abbr}/schedule`;
   const data = (await fetchEspnJson(url, 3 * 60 * 1000, signal)) as {
     events?: Array<{
@@ -132,9 +162,10 @@ export async function fetchTeamSchedule(
     const comp = ev.competitions?.[0];
     const competitors = comp?.competitors ?? [];
     const teamSide =
-      competitors.find(
-        (c) => c.team?.abbreviation?.toUpperCase() === entity.shortName.toUpperCase()
-      ) ?? competitors[0];
+      competitors.find((c) => {
+        const compAbbr = c.team?.abbreviation?.toLowerCase();
+        return compAbbr === abbr || compAbbr === entity.shortName.toLowerCase();
+      }) ?? competitors[0];
     const oppSide = competitors.find((c) => c !== teamSide) ?? competitors[1];
 
     const getScore = (s?: { displayValue?: string } | string) =>
@@ -169,7 +200,7 @@ export async function fetchTeamRoster(
   const path = resolveEspnLeaguePath(entity.category, entity.id);
   if (!path) return [];
 
-  const abbr = entity.shortName.toLowerCase();
+  const abbr = resolveEspnTeamAbbr(entity);
   const [rosterRes, injuriesRes] = await Promise.all([
     fetchEspnJson(
       `https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${abbr}/roster`,

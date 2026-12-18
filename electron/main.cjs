@@ -72,6 +72,23 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // 清洗发往 ESPN API 的 User-Agent，去除 Electron 标识并补充 Referer，避免桌面端被 CDN 拦截
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['https://*.espn.com/*'] },
+    (details, callback) => {
+      const ua = (details.requestHeaders['User-Agent'] || '')
+        .replace(/\s+world-explorer\/[^\s]+/gi, '')
+        .replace(/\s+Electron\/[^\s]+/gi, '');
+      callback({
+        requestHeaders: {
+          ...details.requestHeaders,
+          ...(ua ? { 'User-Agent': ua } : {}),
+          Referer: 'https://www.espn.com/',
+        },
+      });
+    }
+  );
+
   createWindow();
 
   app.on('activate', () => {
