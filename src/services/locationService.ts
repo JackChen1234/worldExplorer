@@ -31,6 +31,9 @@ function getBrowserGps(timeoutMs = 3500): Promise<UserLocation | null> {
   });
 }
 
+/**
+ * 获取用户当前地理位置：优先浏览器 GPS（3.5s 超时），失败后依次降级至 geojs / ipwho IP 定位
+ */
 export async function getUserLocation(): Promise<UserLocation | null> {
   // 1. 优先尝试浏览器/系统 GPS，3.5s 超时自动降级
   const gps = await getBrowserGps(3500);

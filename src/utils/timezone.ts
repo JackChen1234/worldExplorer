@@ -83,6 +83,11 @@ function resolveTimezoneInfo(stateCode?: string): StateTimezoneInfo | undefined 
   return STATE_TIMEZONE_MAP[code] || COUNTRY_OR_CITY_TZ[code];
 }
 
+/**
+ * 获取指定州/国家或经度对应的当地时间文本与时区中文标签
+ * @param stateCode 美国州二字码或国家/地区码（如 CA、CN、JP）
+ * @param lng 经度（单位：度），当无法匹配 IANA 时区时按 15°/小时估算 UTC 偏移
+ */
 export function getStateLocalTime(
   stateCode?: string,
   lng?: number
@@ -116,6 +121,11 @@ export function getStateLocalTime(
   return { timeText, labelZh: `UTC${sign}` };
 }
 
+/**
+ * 计算目标地点相对 UTC 的时区偏移量（单位：分钟）
+ * @param stateCode 美国州二字码或国家/地区码
+ * @param lng 经度（单位：度），兜底估算用
+ */
 export function getTimezoneOffsetMinutes(
   stateCode?: string,
   lng?: number
@@ -135,6 +145,13 @@ export function getTimezoneOffsetMinutes(
   return offsetHours * 60;
 }
 
+/**
+ * 计算两地之间的时差描述文案（单位：小时，保留 1 位小数）
+ * @param fromStateCode 起点州/国家代码
+ * @param fromLng 起点经度（度）
+ * @param toStateCode 终点州/国家代码
+ * @param toLng 终点经度（度）
+ */
 export function getTimezoneDiffText(
   fromStateCode?: string,
   fromLng?: number,

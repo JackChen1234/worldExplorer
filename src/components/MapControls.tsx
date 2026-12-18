@@ -28,6 +28,15 @@ interface MapControlsProps {
   onFlyToPreset: (preset: 'global' | 'asia' | 'europe' | 'north-america') => void;
 }
 
+const REGION_PRESETS: Array<{
+  id: 'asia' | 'europe' | 'north-america';
+  label: string;
+}> = [
+  { id: 'asia', label: '亚洲' },
+  { id: 'europe', label: '欧洲' },
+  { id: 'north-america', label: '北美洲' },
+];
+
 export const MapControls: React.FC<MapControlsProps> = ({
   isDark,
   zoom,
@@ -56,29 +65,18 @@ export const MapControls: React.FC<MapControlsProps> = ({
 
   return (
     <>
-      {/* 上排：3 个独立圆角药丸按钮（亚洲、欧洲、北美洲） */}
+      {/* 上排：大洲快捷视角药丸按钮 */}
       <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onFlyToPreset('asia')}
-          className={`rounded-full border px-3 py-1 text-xs font-medium shadow-md backdrop-blur-md transition ${pillClass}`}
-        >
-          亚洲
-        </button>
-        <button
-          type="button"
-          onClick={() => onFlyToPreset('europe')}
-          className={`rounded-full border px-3 py-1 text-xs font-medium shadow-md backdrop-blur-md transition ${pillClass}`}
-        >
-          欧洲
-        </button>
-        <button
-          type="button"
-          onClick={() => onFlyToPreset('north-america')}
-          className={`rounded-full border px-3 py-1 text-xs font-medium shadow-md backdrop-blur-md transition ${pillClass}`}
-        >
-          北美洲
-        </button>
+        {REGION_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            onClick={() => onFlyToPreset(preset.id)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium shadow-md backdrop-blur-md transition ${pillClass}`}
+          >
+            {preset.label}
+          </button>
+        ))}
       </div>
 
       {/* 下排：竖向整合控制条 */}

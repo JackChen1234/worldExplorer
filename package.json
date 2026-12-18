@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "test": "node scripts/run-tests.mjs",
     "electron:dev": "electron .",
     "electron:build:win": "npm run build && electron-builder --win --x64"
   },
