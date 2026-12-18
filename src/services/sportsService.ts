@@ -32,8 +32,54 @@ export function resolveEspnLeaguePath(
   return LEAGUE_PATH_MAP[category] ?? null;
 }
 
-const fetchEspnJson = (url: string, timeoutMs = 5500) =>
-  fetchJsonWithTimeout(url, timeoutMs);
+const MAX_ESPN_CACHE_SIZE = 120;
+const espnCache = new Map<string, { data: unknown; expiresAt: number }>();
+const espnInFlight = new Map<string, Promise<unknown>>();
+
+/**
+ * 带内存 TTL 缓存与并发请求去重的 ESPN JSON 拉取器
+ * @param url ESPN 接口地址
+ * @param ttlMs 缓存有效期（毫秒），默认 3 分钟
+ * @param signal 可选外部取消信号
+ * @param timeoutMs 单次请求超时（毫秒），默认 5500ms
+ */
+async function fetchEspnJson(
+  url: string,
+  ttlMs = 3 * 60 * 1000,
+  signal?: AbortSignal,
+  timeoutMs = 5500
+): Promise<unknown> {
+  const cached = espnCache.get(url);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  // 未携带独立取消信号时复用进行中的同 URL 请求，避免重复打爆 ESPN 接口
+  if (!signal) {
+    const pending = espnInFlight.get(url);
+    if (pending) return pending;
+  }
+
+  const req = fetchJsonWithTimeout(url, timeoutMs, signal).then((data) => {
+    if (data !== null) {
+      if (espnCache.size >= MAX_ESPN_CACHE_SIZE) {
+        const oldest = espnCache.keys().next().value;
+        if (oldest !== undefined) espnCache.delete(oldest);
+      }
+      espnCache.set(url, { data, expiresAt: Date.now() + ttlMs });
+    }
+    return data;
+  });
+
+  if (!signal) {
+    espnInFlight.set(url, req);
+    req.finally(() => {
+      espnInFlight.delete(url);
+    });
+  }
+
+  return req;
+}
 
 function matchEntityByAbbrOrName(
   abbr: string,
@@ -53,16 +99,18 @@ function matchEntityByAbbrOrName(
   return found?.id;
 }
 
+/** 获取指定球队的赛季赛程（内置 3 分钟缓存） */
 export async function fetchTeamSchedule(
   entity: MapEntity,
-  allEntities: MapEntity[]
+  allEntities: MapEntity[],
+  signal?: AbortSignal
 ): Promise<TeamScheduleGame[]> {
   const path = resolveEspnLeaguePath(entity.category, entity.id);
   if (!path) return [];
 
   const abbr = entity.shortName.toLowerCase();
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${abbr}/schedule`;
-  const data = (await fetchEspnJson(url)) as {
+  const data = (await fetchEspnJson(url, 3 * 60 * 1000, signal)) as {
     events?: Array<{
       id: string;
       date: string;
@@ -113,14 +161,26 @@ export async function fetchTeamSchedule(
   });
 }
 
-export async function fetchTeamRoster(entity: MapEntity): Promise<RosterPlayer[]> {
+/** 获取球队大名单与联盟伤病状态（阵容与全联盟伤病分别缓存 5 分钟） */
+export async function fetchTeamRoster(
+  entity: MapEntity,
+  signal?: AbortSignal
+): Promise<RosterPlayer[]> {
   const path = resolveEspnLeaguePath(entity.category, entity.id);
   if (!path) return [];
 
   const abbr = entity.shortName.toLowerCase();
   const [rosterRes, injuriesRes] = await Promise.all([
-    fetchEspnJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${abbr}/roster`),
-    fetchEspnJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/injuries`),
+    fetchEspnJson(
+      `https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${abbr}/roster`,
+      5 * 60 * 1000,
+      signal
+    ),
+    fetchEspnJson(
+      `https://site.api.espn.com/apis/site/v2/sports/${path}/injuries`,
+      5 * 60 * 1000,
+      signal
+    ),
   ]);
 
   const injuryMap = new Map<string, { status?: string; detail?: string }>();
@@ -196,16 +256,18 @@ export async function fetchTeamRoster(entity: MapEntity): Promise<RosterPlayer[]
   return players;
 }
 
+/** 获取联赛分区积分榜（内置 5 分钟缓存） */
 export async function fetchLeagueStandings(
   category: LayerCategory,
   allEntities: MapEntity[],
-  entityId?: string
+  entityId?: string,
+  signal?: AbortSignal
 ): Promise<StandingEntry[]> {
   const path = resolveEspnLeaguePath(category, entityId);
   if (!path) return [];
 
   const url = `https://site.api.espn.com/apis/v2/sports/${path}/standings`;
-  const data = (await fetchEspnJson(url)) as {
+  const data = (await fetchEspnJson(url, 5 * 60 * 1000, signal)) as {
     children?: Array<{
       name?: string;
       standings?: {
@@ -248,15 +310,17 @@ export async function fetchLeagueStandings(
   return rows;
 }
 
+/** 获取联赛近期/实时赛程比分（内置 2 分钟缓存） */
 export async function fetchLeagueScoreboard(
   category: LayerCategory,
-  allEntities: MapEntity[]
+  allEntities: MapEntity[],
+  signal?: AbortSignal
 ): Promise<ScoreboardGame[]> {
   const path = resolveEspnLeaguePath(category);
   if (!path) return [];
 
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard`;
-  const data = (await fetchEspnJson(url)) as {
+  const data = (await fetchEspnJson(url, 2 * 60 * 1000, signal)) as {
     events?: Array<{
       id: string;
       date: string;
@@ -300,16 +364,18 @@ export async function fetchLeagueScoreboard(
   });
 }
 
+/** 获取单个球员的赛季技术统计概览（内置 5 分钟缓存） */
 export async function fetchPlayerStats(
   category: LayerCategory,
   athleteId: string,
-  entityId?: string
+  entityId?: string,
+  signal?: AbortSignal
 ): Promise<PlayerOverview | null> {
   const path = resolveEspnLeaguePath(category, entityId);
   if (!path) return null;
 
   const url = `https://site.web.api.espn.com/apis/common/v3/sports/${path}/athletes/${athleteId}/overview`;
-  const data = (await fetchEspnJson(url)) as {
+  const data = (await fetchEspnJson(url, 5 * 60 * 1000, signal)) as {
     athlete?: {
       id?: string;
       fullName?: string;

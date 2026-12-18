@@ -448,6 +448,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {/* 体育联赛赛程/阵容/排名 */}
                 {CATEGORY_META[selectedEntity.category].supportsSportsApi && (
                   <TeamSeasonPanel
+                    isDark={isDark}
                     entity={selectedEntity}
                     allEntities={allEntities}
                     activeMatchupId={activeMatchupId}
@@ -798,8 +799,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={onToggleFavoritesRoute}
                 className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
                   showFavoritesRoute
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-300'
-                    : 'border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                    ? isDark
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                      : 'border-amber-400 bg-amber-50 text-amber-700'
+                    : isDark
+                      ? 'border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 <Route className="h-3.5 w-3.5" />
@@ -809,13 +814,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={handleExportJson}
-                className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
               >
                 <Download className="h-3.5 w-3.5" />
                 导出 JSON
               </button>
 
-              <label className="flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
+              <label
+                className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
                 <Upload className="h-3.5 w-3.5" />
                 导入
                 <input
@@ -829,11 +844,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* 收藏的内置实体 */}
             <div>
-              <div className="mb-2 text-xs font-semibold text-slate-400">
+              <div
+                className={`mb-2 text-xs font-semibold ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
                 已收藏实体 ({favorites.length})
               </div>
               {favorites.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 py-4 text-center text-xs text-slate-500">
+                <div
+                  className={`rounded-xl border border-dashed py-4 text-center text-xs ${
+                    isDark
+                      ? 'border-slate-800 text-slate-500'
+                      : 'border-slate-200 text-slate-400'
+                  }`}
+                >
                   点击任意实体右上角爱心即可收藏
                 </div>
               ) : (
@@ -844,19 +869,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     return (
                       <div
                         key={ent.id}
-                        className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2 text-xs"
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                          isDark
+                            ? 'border-slate-800 bg-slate-950/50'
+                            : 'border-slate-200 bg-slate-50/90'
+                        }`}
                       >
                         <button
                           type="button"
                           onClick={() => onSelectEntity(ent)}
-                          className="truncate text-left font-medium text-slate-100 hover:text-sky-400"
+                          className={`truncate text-left font-medium ${
+                            isDark
+                              ? 'text-slate-100 hover:text-sky-400'
+                              : 'text-slate-800 hover:text-blue-600'
+                          }`}
                         >
                           {ent.nameZh} · {ent.city}
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleFavoriteEntity(ent.id)}
-                          className="text-rose-400 hover:text-rose-300"
+                          className={
+                            isDark
+                              ? 'text-rose-400 hover:text-rose-300'
+                              : 'text-rose-500 hover:text-rose-600'
+                          }
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -869,11 +906,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* 自定义保存地点 */}
             <div>
-              <div className="mb-2 text-xs font-semibold text-slate-400">
+              <div
+                className={`mb-2 text-xs font-semibold ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
                 自定义保存地点 ({savedPlaces.length})
               </div>
               {savedPlaces.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 py-4 text-center text-xs text-slate-500">
+                <div
+                  className={`rounded-xl border border-dashed py-4 text-center text-xs ${
+                    isDark
+                      ? 'border-slate-800 text-slate-500'
+                      : 'border-slate-200 text-slate-400'
+                  }`}
+                >
                   点击地图任意位置并点击「收藏地点」即可保存
                 </div>
               ) : (
@@ -883,13 +930,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     return (
                       <div
                         key={place.id}
-                        className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs"
+                        className={`rounded-xl border p-3 text-xs ${
+                          isDark
+                            ? 'border-slate-800 bg-slate-950/60'
+                            : 'border-slate-200 bg-slate-50/90'
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => onFlyToCoords(place.lat, place.lng, 12)}
-                            className="text-left font-semibold text-slate-100 hover:text-sky-400"
+                            className={`text-left font-semibold ${
+                              isDark
+                                ? 'text-slate-100 hover:text-sky-400'
+                                : 'text-slate-800 hover:text-blue-600'
+                            }`}
                           >
                             {place.name}
                           </button>
@@ -906,21 +961,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   setEditRating(place.rating ?? 5);
                                 }
                               }}
-                              className="text-[11px] text-sky-400 hover:underline"
+                              className={`text-[11px] hover:underline ${
+                                isDark ? 'text-sky-400' : 'text-blue-600'
+                              }`}
                             >
                               {isEditing ? '取消' : '编辑'}
                             </button>
                             <button
                               type="button"
                               onClick={() => onDeleteSavedPlace(place.id)}
-                              className="text-slate-400 hover:text-rose-400"
+                              className={`hover:text-rose-500 ${
+                                isDark ? 'text-slate-400' : 'text-slate-500'
+                              }`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </div>
 
-                        <div className="mt-0.5 text-[11px] text-slate-400">
+                        <div
+                          className={`mt-0.5 text-[11px] ${
+                            isDark ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
                           {place.subtitle}
                         </div>
 
@@ -933,7 +996,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         )}
 
                         {place.note && !isEditing && (
-                          <div className="mt-1.5 text-[11px] text-slate-300">
+                          <div
+                            className={`mt-1.5 text-[11px] ${
+                              isDark ? 'text-slate-300' : 'text-slate-600'
+                            }`}
+                          >
                             备注：{place.note}
                           </div>
                         )}
@@ -943,7 +1010,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             {place.tags.map((tag) => (
                               <span
                                 key={tag}
-                                className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300"
+                                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                                  isDark
+                                    ? 'bg-slate-800 text-sky-300'
+                                    : 'bg-blue-50 text-blue-700 border border-blue-200/80'
+                                }`}
                               >
                                 #{tag}
                               </span>
@@ -952,31 +1023,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         )}
 
                         {isEditing && (
-                          <div className="mt-2 space-y-2 border-t border-slate-800 pt-2">
+                          <div
+                            className={`mt-2 space-y-2 border-t pt-2 ${
+                              isDark ? 'border-slate-800' : 'border-slate-200'
+                            }`}
+                          >
                             <input
                               type="text"
                               value={editNote}
                               onChange={(e) => setEditNote(e.target.value)}
                               placeholder="添加备注..."
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 outline-none"
+                              className={`w-full rounded-lg border px-2 py-1 text-xs outline-none focus:border-blue-500 ${
+                                isDark
+                                  ? 'border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                                  : 'border-slate-200 bg-white text-slate-800 placeholder:text-slate-400'
+                              }`}
                             />
                             <input
                               type="text"
                               value={editTags}
                               onChange={(e) => setEditTags(e.target.value)}
                               placeholder="标签（逗号分隔）"
-                              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-100 outline-none"
+                              className={`w-full rounded-lg border px-2 py-1 text-xs outline-none focus:border-blue-500 ${
+                                isDark
+                                  ? 'border-slate-700 bg-slate-900 text-slate-100 placeholder:text-slate-500'
+                                  : 'border-slate-200 bg-white text-slate-800 placeholder:text-slate-400'
+                              }`}
                             />
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-1">
-                                <span className="text-[11px] text-slate-400">评分：</span>
+                                <span
+                                  className={`text-[11px] ${
+                                    isDark ? 'text-slate-400' : 'text-slate-500'
+                                  }`}
+                                >
+                                  评分：
+                                </span>
                                 {[1, 2, 3, 4, 5].map((n) => (
                                   <button
                                     key={n}
                                     type="button"
                                     onClick={() => setEditRating(n)}
                                     className={
-                                      n <= editRating ? 'text-amber-400' : 'text-slate-600'
+                                      n <= editRating
+                                        ? 'text-amber-400'
+                                        : isDark
+                                          ? 'text-slate-600'
+                                          : 'text-slate-300'
                                     }
                                   >
                                     <Star className="h-3.5 w-3.5 fill-current" />
@@ -997,7 +1090,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   });
                                   setEditingPlaceId(null);
                                 }}
-                                className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950"
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                                  isDark
+                                    ? 'bg-sky-500 text-slate-950'
+                                    : 'bg-blue-600 text-white'
+                                }`}
                               >
                                 保存
                               </button>

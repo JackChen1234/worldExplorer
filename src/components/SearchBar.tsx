@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { History, MapPin, Search, Trash2, X } from 'lucide-react';
-import type { MapEntity, SearchPlaceResult, StateInfo } from '../types/map';
+import type {
+  MapEntity,
+  MapNetworkMode,
+  SearchPlaceResult,
+  StateInfo,
+} from '../types/map';
 import { CATEGORY_META } from '../data/categories';
 import { US_STATES } from '../data/states';
 import {
@@ -15,6 +20,7 @@ const SEARCH_HISTORY_KEY = 'usa-map-search-history';
 
 interface SearchBarProps {
   isDark: boolean;
+  networkMode: MapNetworkMode;
   entities: MapEntity[];
   onSelectEntity: (entity: MapEntity) => void;
   onSelectState: (state: StateInfo) => void;
@@ -23,6 +29,7 @@ interface SearchBarProps {
 
 export const SearchBar: React.FC<SearchBarProps> = ({
   isDark,
+  networkMode,
   entities,
   onSelectEntity,
   onSelectState,
@@ -170,15 +177,23 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       return;
     }
 
+    let cancelled = false;
+    const controller = new AbortController();
     setSearching(true);
+
     const timer = setTimeout(async () => {
-      const res = await searchPlacesByKeyword(q);
+      const res = await searchPlacesByKeyword(q, networkMode, controller.signal);
+      if (cancelled || controller.signal.aborted) return;
       setRemoteResults(res);
       setSearching(false);
     }, 380);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [query, networkMode]);
 
   const saveToHistory = (item: SearchPlaceResult) => {
     setHistory((prev) => [item, ...prev.filter((h) => h.id !== item.id)].slice(0, 8));

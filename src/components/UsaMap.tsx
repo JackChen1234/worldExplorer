@@ -11,12 +11,23 @@ import type {
   SavedPlace,
   UserLocation,
 } from '../types/map';
+import { BASE_MAP_OPTIONS } from '../data/categories';
 import { buildBaseStyleSpec } from '../map/mapStyles';
 import {
   buildClickedPopupElement,
   type ClickedMapPopupData,
 } from '../map/mapPopup';
-import { syncAllMapLayers, type MapSyncState } from '../map/syncMapLayers';
+import {
+  syncAllMapLayers,
+  syncBoundariesAnd3D,
+  syncEntitiesAndMatchup,
+  syncFlagsRegionsAndCities,
+  syncGeoAndWeather,
+  syncLocationAndMeasure,
+  syncSavedPlacesAndRoute,
+  type MapSyncState,
+} from '../map/syncMapLayers';
+import { SPRITE_DPR, createClusterCountImageData } from '../utils/mapSprites';
 
 export type { ClickedMapPopupData };
 
@@ -58,7 +69,7 @@ interface UsaMapProps {
     zoom: number;
     bearing: number;
     pitch: number;
-    bounds: MapBounds;
+    bounds?: MapBounds;
   }) => void;
 }
 
@@ -89,6 +100,9 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const readyRef = useRef(false);
 
+  const isDark =
+    BASE_MAP_OPTIONS.find((b) => b.id === baseStyle)?.isDark ?? false;
+
   const syncStateRef = useRef<MapSyncState>({
     baseStyle,
     networkMode,
@@ -117,6 +131,8 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   };
 
   const callbacksRef = useRef({
+    onClosePopup,
+    onSavePopupPlace,
     onSelectEntity,
     onMapClickBlank,
     onMapContextMenu,
@@ -124,6 +140,8 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     onViewStateChange,
   });
   callbacksRef.current = {
+    onClosePopup,
+    onSavePopupPlace,
     onSelectEntity,
     onMapClickBlank,
     onMapContextMenu,
@@ -158,39 +176,70 @@ export const UsaMap: React.FC<UsaMapProps> = ({
 
     mapRef.current = map;
 
-    const emitView = () => {
-      const b = map.getBounds();
-      callbacksRef.current.onViewStateChange({
+    let rafId: number | null = null;
+    const emitView = (includeBounds: boolean) => {
+      const payload: {
+        zoom: number;
+        bearing: number;
+        pitch: number;
+        bounds?: MapBounds;
+      } = {
         zoom: map.getZoom(),
         bearing: map.getBearing(),
         pitch: map.getPitch(),
-        bounds: {
+      };
+      if (includeBounds) {
+        const b = map.getBounds();
+        payload.bounds = {
           north: b.getNorth(),
           south: b.getSouth(),
           east: b.getEast(),
           west: b.getWest(),
-        },
+        };
+      }
+      callbacksRef.current.onViewStateChange(payload);
+    };
+
+    // 缩放/旋转/倾斜期间通过 rAF 节流仅更新相机数值，moveend 时再更新视口 bounds 避免高频重过滤
+    const emitViewThrottled = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        emitView(false);
       });
     };
 
+    const emitViewWithBounds = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      emitView(true);
+    };
+
+    // 国内底图无外部 glyphs 字体源，按需动态生成聚合圆圈内的数字 Sprite
+    map.on('styleimagemissing', (e) => {
+      if (e.id.startsWith('cluster-cnt-') && !map.hasImage(e.id)) {
+        const countText = e.id.slice('cluster-cnt-'.length);
+        map.addImage(e.id, createClusterCountImageData(countText), {
+          pixelRatio: SPRITE_DPR,
+        });
+      }
+    });
+
     map.on('load', () => {
-      readyRef.current = true;
-      void syncAllMapLayers(map, syncStateRef.current);
-      emitView();
+      emitViewWithBounds();
     });
 
     map.on('style.load', () => {
       readyRef.current = true;
       void syncAllMapLayers(map, syncStateRef.current);
-      map.once('idle', () => {
-        void syncAllMapLayers(map, syncStateRef.current);
-      });
     });
 
-    map.on('zoom', emitView);
-    map.on('rotate', emitView);
-    map.on('pitch', emitView);
-    map.on('moveend', emitView);
+    map.on('zoom', emitViewThrottled);
+    map.on('rotate', emitViewThrottled);
+    map.on('pitch', emitViewThrottled);
+    map.on('moveend', emitViewWithBounds);
 
     const setPointer = () => {
       map.getCanvas().style.cursor = 'pointer';
@@ -211,32 +260,42 @@ export const UsaMap: React.FC<UsaMapProps> = ({
         return;
       }
 
-      const clusterFeatures = map.queryRenderedFeatures(e.point, {
-        layers: ['clusters'],
-      });
-      if (clusterFeatures.length > 0) {
-        const clusterId = clusterFeatures[0].properties?.cluster_id as number;
-        const source = map.getSource('entities') as maplibregl.GeoJSONSource;
-        const zoomTarget = await source.getClusterExpansionZoom(clusterId);
-        const coords = (clusterFeatures[0].geometry as GeoJSON.Point).coordinates as [
-          number,
-          number,
-        ];
-        map.easeTo({ center: coords, zoom: zoomTarget });
-        return;
+      if (map.getLayer('clusters')) {
+        const clusterFeatures = map.queryRenderedFeatures(e.point, {
+          layers: ['clusters'],
+        });
+        if (clusterFeatures.length > 0) {
+          const clusterId = clusterFeatures[0].properties?.cluster_id as number;
+          const source = map.getSource('entities') as
+            | maplibregl.GeoJSONSource
+            | undefined;
+          if (source && typeof clusterId === 'number') {
+            try {
+              const zoomTarget = await source.getClusterExpansionZoom(clusterId);
+              const coords = (clusterFeatures[0].geometry as GeoJSON.Point)
+                .coordinates as [number, number];
+              map.easeTo({ center: coords, zoom: zoomTarget });
+            } catch {
+              // 聚合源在底图切换瞬间可能已卸载，忽略异常
+            }
+          }
+          return;
+        }
       }
 
-      const features = map.queryRenderedFeatures(e.point, {
-        layers: ['unclustered-point'],
-      });
-      if (features.length > 0) {
-        const clickedId = features[0].properties?.id as string | undefined;
-        const entity = syncStateRef.current.entities.find(
-          (item) => item.id === clickedId
-        );
-        if (entity) {
-          callbacksRef.current.onSelectEntity(entity);
-          return;
+      if (map.getLayer('unclustered-point')) {
+        const features = map.queryRenderedFeatures(e.point, {
+          layers: ['unclustered-point'],
+        });
+        if (features.length > 0) {
+          const clickedId = features[0].properties?.id as string | undefined;
+          const entity = syncStateRef.current.entities.find(
+            (item) => item.id === clickedId
+          );
+          if (entity) {
+            callbacksRef.current.onSelectEntity(entity);
+            return;
+          }
         }
       }
 
@@ -254,6 +313,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     });
 
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       readyRef.current = false;
       popupRef.current?.remove();
       map.remove();
@@ -265,6 +325,8 @@ export const UsaMap: React.FC<UsaMapProps> = ({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
+    // 切换底图会清空全部自定义图层，先标记未就绪，等待 style.load 后统一幂等重建
+    readyRef.current = false;
     syncStateRef.current.baseStyle = baseStyle;
     syncStateRef.current.networkMode = networkMode;
     map.setStyle(buildBaseStyleSpec(baseStyle, networkMode));
@@ -280,24 +342,68 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     map.getCanvas().style.cursor = measureMode !== 'off' ? 'crosshair' : '';
   }, [measureMode]);
 
-  // 同步数据与图层开关
+  // 1. 边界、3D 建筑、国旗与省州标签按需同步
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    void syncAllMapLayers(map, syncStateRef.current);
+    if (!map || !readyRef.current || !map.getStyle()) return;
+    syncBoundariesAnd3D(map, baseStyle, overlays, isDark);
+    syncFlagsRegionsAndCities(map, overlays, isDark, networkMode);
+  }, [overlays.states, overlays.flags, baseStyle, isDark, networkMode]);
+
+  // 2. 经纬线、昼夜晨昏线与气象雷达/城市天气按需同步
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !map.getStyle()) return;
+    void syncGeoAndWeather(map, overlays);
   }, [
-    overlays,
-    entities,
-    selectedEntity,
-    matchupOpponent,
-    savedPlaces,
-    showFavoritesRoute,
-    userLocation,
-    measureMode,
-    measurePoints,
+    overlays.geoLines,
+    overlays.terminator,
+    overlays.weatherRadar,
+    overlays.weatherCities,
   ]);
 
-  // 地图点击坐标气泡
+  // 3. 实体聚合、热力图与对阵弧线按需同步（仅在实体相关开关或选中项变化时重建）
+  const entityOverlaySig = [
+    overlays.heatmap,
+    overlays.company,
+    overlays.nba,
+    overlays.wnba,
+    overlays.nfl,
+    overlays.mlb,
+    overlays.nhl,
+    overlays.football,
+    overlays.cba,
+    overlays.csl,
+    overlays.university,
+  ].join(',');
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !map.getStyle()) return;
+    syncEntitiesAndMatchup(
+      map,
+      syncStateRef.current.overlays,
+      entities,
+      selectedEntity,
+      matchupOpponent
+    );
+  }, [entityOverlaySig, entities, selectedEntity, matchupOpponent]);
+
+  // 4. 收藏标点与串联路线按需同步
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !map.getStyle()) return;
+    syncSavedPlacesAndRoute(map, savedPlaces, showFavoritesRoute);
+  }, [savedPlaces, showFavoritesRoute]);
+
+  // 5. 用户定位与测距/测面按需同步
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || !map.getStyle()) return;
+    syncLocationAndMeasure(map, userLocation, measureMode, measurePoints);
+  }, [userLocation, measureMode, measurePoints]);
+
+  // 地图点击坐标气泡（回调通过 callbacksRef 读取，避免父组件重渲染导致气泡反复销毁重建）
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -317,9 +423,10 @@ export const UsaMap: React.FC<UsaMapProps> = ({
     const content = buildClickedPopupElement({
       popupData: clickedPopup,
       isSaved,
+      isDark,
       networkMode,
-      onClose: onClosePopup,
-      onSave: onSavePopupPlace,
+      onClose: () => callbacksRef.current.onClosePopup(),
+      onSave: (info) => callbacksRef.current.onSavePopupPlace(info),
     });
 
     popupRef.current?.remove();
@@ -331,7 +438,7 @@ export const UsaMap: React.FC<UsaMapProps> = ({
       .setLngLat([clickedPopup.lng, clickedPopup.lat])
       .setDOMContent(content)
       .addTo(map);
-  }, [clickedPopup, savedPlaces, networkMode, onClosePopup, onSavePopupPlace]);
+  }, [clickedPopup, savedPlaces, networkMode, isDark]);
 
   // 相机飞跃指令
   useEffect(() => {

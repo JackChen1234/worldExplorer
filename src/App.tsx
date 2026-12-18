@@ -82,6 +82,9 @@ export function App() {
   const [bearing, setBearing] = useState(0);
   const [pitch, setPitch] = useState(28);
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const blankClickAbortRef = useRef<AbortController | null>(null);
 
   const [selectedEntity, setSelectedEntity] = useState<MapEntity | null>(null);
   const [selectedState, setSelectedState] = useState<StateInfo | null>(null);
@@ -118,10 +121,18 @@ export function App() {
   // 点击外部或按 Esc 自动收起右上角面板 / 退出测量模式 / 关闭右键菜单
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setTopRightPanel('none');
-        setContextMenu(null);
-        setCustomMarkerCoords(null);
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      setTopRightPanel('none');
+      setContextMenu(null);
+      setCustomMarkerCoords(null);
+      if (!isTyping) {
         setMeasureMode((prev) => {
           if (prev !== 'off') setMeasurePoints([]);
           return 'off';
@@ -144,6 +155,12 @@ export function App() {
       document.removeEventListener('mousedown', onMouseDown);
     };
   }, [topRightPanel]);
+
+  useEffect(() => {
+    return () => {
+      blankClickAbortRef.current?.abort();
+    };
+  }, []);
 
   const [favorites, setFavorites] = useLocalStorage<string[]>(FAVORITES_KEY, []);
   const [savedPlaces, setSavedPlaces] = useLocalStorage<SavedPlace[]>(
@@ -192,10 +209,10 @@ export function App() {
       setSidebarOpen(true);
       sendCamera({
         center: [entity.lng, entity.lat],
-        zoom: Math.max(zoom, 13.0),
+        zoom: Math.max(zoomRef.current, 13.0),
       });
     },
-    [sendCamera, setOverlays, zoom]
+    [sendCamera, setOverlays]
   );
 
   const handleSelectState = useCallback(
@@ -228,8 +245,33 @@ export function App() {
     [sendCamera]
   );
 
+  const handleClosePopup = useCallback(() => {
+    blankClickAbortRef.current?.abort();
+    setClickedPopup(null);
+  }, []);
+
+  const handleViewStateChange = useCallback(
+    (st: { zoom: number; bearing: number; pitch: number; bounds?: MapBounds }) => {
+      setZoom(st.zoom);
+      setBearing(st.bearing);
+      setPitch(st.pitch);
+      if (st.bounds) {
+        setMapBounds(st.bounds);
+      }
+    },
+    []
+  );
+
+  const handleAddMeasurePoint = useCallback((lng: number, lat: number) => {
+    setMeasurePoints((prev) => [...prev, [lng, lat]]);
+  }, []);
+
   const handleMapClickBlank = useCallback(
     async (lat: number, lng: number) => {
+      blankClickAbortRef.current?.abort();
+      const controller = new AbortController();
+      blankClickAbortRef.current = controller;
+
       setContextMenu(null);
       setClickedPopup({
         lat,
@@ -239,9 +281,10 @@ export function App() {
         weather: null,
       });
       const [info, weather] = await Promise.all([
-        reverseLookupLocation(lat, lng, networkMode),
-        fetchWeather(lat, lng),
+        reverseLookupLocation(lat, lng, networkMode, controller.signal),
+        fetchWeather(lat, lng, controller.signal),
       ]);
+      if (controller.signal.aborted) return;
       setClickedPopup({
         lat,
         lng,
@@ -424,26 +467,20 @@ export function App() {
         measurePoints={measurePoints}
         cameraCommand={cameraCommand}
         clickedPopup={clickedPopup}
-        onClosePopup={() => setClickedPopup(null)}
+        onClosePopup={handleClosePopup}
         onSavePopupPlace={handleSaveSearchedPlace}
         onMapClickBlank={handleMapClickBlank}
-        onMapContextMenu={(payload) => setContextMenu(payload)}
+        onMapContextMenu={setContextMenu}
         onSelectEntity={handleSelectEntity}
-        onAddMeasurePoint={(lng, lat) =>
-          setMeasurePoints((prev) => [...prev, [lng, lat]])
-        }
-        onViewStateChange={(st) => {
-          setZoom(st.zoom);
-          setBearing(st.bearing);
-          setPitch(st.pitch);
-          setMapBounds(st.bounds);
-        }}
+        onAddMeasurePoint={handleAddMeasurePoint}
+        onViewStateChange={handleViewStateChange}
       />
 
       {/* 左上搜索栏 (z-30, 桌面端 w-[388px], 移动端 w-[calc(100vw-8.5rem)]) */}
       <div className="fixed left-4 top-4 z-30 w-[calc(100vw-8.5rem)] sm:w-[388px]">
         <SearchBar
           isDark={isDark}
+          networkMode={networkMode}
           entities={MAP_ENTITIES}
           onSelectEntity={handleSelectEntity}
           onSelectState={handleSelectState}

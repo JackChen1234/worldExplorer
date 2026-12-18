@@ -71,6 +71,10 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
       ? getDistanceKm(userLocation.lat, userLocation.lng, lastPoint[1], lastPoint[0])
       : null;
 
+  const actionBtnClass = isDark
+    ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+    : 'bg-slate-100 text-slate-700 hover:bg-slate-200';
+
   return (
     <div
       className={`fixed bottom-5 left-1/2 z-30 flex max-w-[calc(100vw-2rem)] min-w-[320px] -translate-x-1/2 flex-col gap-2 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl ${
@@ -80,15 +84,19 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
       }`}
     >
       <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+        <div
+          className={`flex items-center gap-2 text-xs font-semibold ${
+            isDark ? 'text-slate-100' : 'text-slate-800'
+          }`}
+        >
           {mode === 'distance' ? (
             <>
-              <Ruler className="h-4 w-4 text-sky-400" />
+              <Ruler className={`h-4 w-4 ${isDark ? 'text-sky-400' : 'text-blue-600'}`} />
               <span>测距模式（点击地图添加路径点）</span>
             </>
           ) : (
             <>
-              <Square className="h-4 w-4 text-emerald-400" />
+              <Square className={`h-4 w-4 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`} />
               <span>测面积模式（点击地图绘制闭合多边形）</span>
             </>
           )}
@@ -96,33 +104,51 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
         <button
           type="button"
           onClick={onExit}
-          className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+          className={`rounded-lg p-1 transition ${
+            isDark
+              ? 'text-slate-400 hover:bg-slate-800 hover:text-white'
+              : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+          }`}
           title="退出测量"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-950/70 px-3 py-2 text-xs">
+      <div
+        className={`grid grid-cols-2 gap-2 rounded-xl border px-3 py-2 text-xs ${
+          isDark
+            ? 'border-slate-800 bg-slate-950/70'
+            : 'border-slate-200/80 bg-slate-50'
+        }`}
+      >
         <div>
-          <div className="text-[10px] text-slate-400">
+          <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {mode === 'distance' ? '总距离' : '多边形周长'}
           </div>
-          <div className="font-mono font-semibold text-sky-300">
+          <div className={`font-mono font-semibold ${isDark ? 'text-sky-300' : 'text-blue-600'}`}>
             {formatDistance(mode === 'distance' ? totalDistanceKm : perimeterKm)}
           </div>
         </div>
         {mode === 'area' ? (
           <div>
-            <div className="text-[10px] text-slate-400">闭合面积</div>
-            <div className="font-mono font-semibold text-emerald-300">
+            <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              闭合面积
+            </div>
+            <div
+              className={`font-mono font-semibold ${
+                isDark ? 'text-emerald-300' : 'text-emerald-600'
+              }`}
+            >
               {points.length >= 3 ? formatArea(areaKm2) : '至少 3 个点'}
             </div>
           </div>
         ) : (
           <div>
-            <div className="text-[10px] text-slate-400">已标点数</div>
-            <div className="font-mono font-semibold text-slate-200">
+            <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              已标点数
+            </div>
+            <div className={`font-mono font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
               {points.length} 个点
             </div>
           </div>
@@ -130,9 +156,11 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
       </div>
 
       {distFromUser !== null && (
-        <div className="text-[11px] text-slate-400">
+        <div className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
           末点距当前位置：
-          <span className="font-mono text-slate-200">{formatDistance(distFromUser)}</span>
+          <span className={`font-mono ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+            {formatDistance(distFromUser)}
+          </span>
         </div>
       )}
 
@@ -141,7 +169,7 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
           type="button"
           onClick={onUndo}
           disabled={points.length === 0}
-          className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+          className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition disabled:opacity-40 ${actionBtnClass}`}
         >
           <RotateCcw className="h-3.5 w-3.5" />
           撤销上一点
@@ -150,7 +178,7 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
           type="button"
           onClick={onClear}
           disabled={points.length === 0}
-          className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+          className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition disabled:opacity-40 ${actionBtnClass}`}
         >
           <Trash2 className="h-3.5 w-3.5" />
           清空
@@ -158,7 +186,11 @@ export const MeasureHud: React.FC<MeasureHudProps> = ({
         <button
           type="button"
           onClick={onExit}
-          className="rounded-lg bg-rose-500/20 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/30"
+          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+            isDark
+              ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+              : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+          }`}
         >
           退出测量
         </button>
