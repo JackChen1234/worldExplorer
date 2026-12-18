@@ -37,9 +37,12 @@ import {
   MapContextMenu,
   type MapContextMenuState,
 } from './components/MapContextMenu';
+import { ToastBanner, type ToastMessage } from './components/ToastBanner';
 
-const FAVORITES_KEY = 'usa-map-favorites';
-const SAVED_PLACES_KEY = 'usa-map-saved-places';
+const FAVORITES_KEY = 'world-explorer-favorites';
+const LEGACY_FAVORITES_KEY = 'usa-map-favorites';
+const SAVED_PLACES_KEY = 'world-explorer-saved-places';
+const LEGACY_SAVED_PLACES_KEY = 'usa-map-saved-places';
 const NETWORK_MODE_KEY = 'world-explorer-network-mode';
 const BASE_STYLE_KEY = 'world-explorer-base-style';
 const OVERLAYS_KEY = 'world-explorer-overlays';
@@ -110,6 +113,22 @@ export function App() {
     lat: number;
     lng: number;
   } | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback(
+    (text: string, type: ToastMessage['type'] = 'info') => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({ id: Date.now(), type, text });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, 2600);
+    },
+    []
+  );
 
   const topRightRef = useRef<HTMLDivElement>(null);
 
@@ -159,13 +178,19 @@ export function App() {
   useEffect(() => {
     return () => {
       blankClickAbortRef.current?.abort();
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
     };
   }, []);
 
-  const [favorites, setFavorites] = useLocalStorage<string[]>(FAVORITES_KEY, []);
+  const [favorites, setFavorites] = useLocalStorage<string[]>(FAVORITES_KEY, [], {
+    legacyKey: LEGACY_FAVORITES_KEY,
+  });
   const [savedPlaces, setSavedPlaces] = useLocalStorage<SavedPlace[]>(
     SAVED_PLACES_KEY,
-    []
+    [],
+    { legacyKey: LEGACY_SAVED_PLACES_KEY }
   );
 
   const cmdIdRef = useRef(1);
@@ -416,8 +441,15 @@ export function App() {
     if (loc) {
       setUserLocation(loc);
       sendCamera({ center: [loc.lng, loc.lat], zoom: 11.5 });
+      const label =
+        loc.source === 'gps'
+          ? '已通过 GPS 定位到当前位置'
+          : `已通过 IP 定位${loc.city ? `：${loc.city}` : ''}`;
+      showToast(label, 'success');
+    } else {
+      showToast('定位失败，请检查定位权限或网络连接', 'error');
     }
-  }, [sendCamera]);
+  }, [sendCamera, showToast]);
 
   const handleFlyToHotspot = useCallback(
     (region: HotspotRegion) => {
@@ -666,7 +698,15 @@ export function App() {
           void handleMapClickBlank(lat, lng);
         }}
         onCopyCoords={(lat, lng) => {
-          void navigator.clipboard?.writeText(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+          const text = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard
+              .writeText(text)
+              .then(() => showToast(`已复制经纬度：${text}`, 'success'))
+              .catch(() => showToast('复制失败，请检查剪贴板权限', 'error'));
+          } else {
+            showToast('当前环境不支持自动复制到剪贴板', 'error');
+          }
         }}
       />
 
@@ -674,8 +714,13 @@ export function App() {
         isDark={isDark}
         coords={customMarkerCoords}
         onClose={() => setCustomMarkerCoords(null)}
-        onSave={handleCreateCustomPlace}
+        onSave={(place) => {
+          handleCreateCustomPlace(place);
+          showToast(`已保存标点：${place.name}`, 'success');
+        }}
       />
+
+      <ToastBanner isDark={isDark} toast={toast} />
     </div>
   );
 }

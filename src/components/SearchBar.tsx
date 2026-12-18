@@ -16,7 +16,8 @@ import {
 import { searchPlacesByKeyword } from '../services/geocodeService';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 
-const SEARCH_HISTORY_KEY = 'usa-map-search-history';
+const SEARCH_HISTORY_KEY = 'world-explorer-search-history';
+const LEGACY_SEARCH_HISTORY_KEY = 'usa-map-search-history';
 
 interface SearchBarProps {
   isDark: boolean;
@@ -37,15 +38,18 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [remoteResults, setRemoteResults] = useState<SearchPlaceResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [history, setHistory] = useLocalStorage<SearchPlaceResult[]>(
     SEARCH_HISTORY_KEY,
-    []
+    [],
+    { legacyKey: LEGACY_SEARCH_HISTORY_KEY }
   );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
@@ -195,6 +199,25 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     };
   }, [query, networkMode]);
 
+  const navigableItems = useMemo(
+    () =>
+      query.trim().length === 0
+        ? history
+        : [...localResults, ...remoteResults],
+    [query, history, localResults, remoteResults]
+  );
+
+  useEffect(() => {
+    setActiveIndex(-1);
+    itemRefs.current = [];
+  }, [query, focused, localResults.length, remoteResults.length, history.length]);
+
+  useEffect(() => {
+    if (activeIndex >= 0) {
+      itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex]);
+
   const saveToHistory = (item: SearchPlaceResult) => {
     setHistory((prev) => [item, ...prev.filter((h) => h.id !== item.id)].slice(0, 8));
   };
@@ -206,6 +229,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const handleChoose = (item: SearchPlaceResult) => {
     saveToHistory(item);
     setFocused(false);
+    setActiveIndex(-1);
     if (item.entity) {
       onSelectEntity(item.entity);
     } else if (item.stateInfo) {
@@ -216,11 +240,30 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      if (navigableItems.length === 0) return;
+      e.preventDefault();
+      setFocused(true);
+      setActiveIndex((prev) => (prev + 1) % navigableItems.length);
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      if (navigableItems.length === 0) return;
+      e.preventDefault();
+      setFocused(true);
+      setActiveIndex((prev) =>
+        prev <= 0 ? navigableItems.length - 1 : prev - 1
+      );
+      return;
+    }
     if (e.key === 'Enter') {
-      const first = localResults[0] ?? remoteResults[0];
-      if (first) {
+      const chosen =
+        activeIndex >= 0 && activeIndex < navigableItems.length
+          ? navigableItems[activeIndex]
+          : navigableItems[0];
+      if (chosen) {
         e.preventDefault();
-        handleChoose(first);
+        handleChoose(chosen);
       }
     }
   };
@@ -235,6 +278,15 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const dropdownSurface = isDark
     ? 'border-slate-700/80 bg-slate-900/95 text-slate-100'
     : 'border-slate-200/90 bg-white/95 text-slate-800';
+
+  const getItemClass = (index: number) =>
+    activeIndex === index
+      ? isDark
+        ? 'bg-blue-500/20 ring-1 ring-blue-500/40'
+        : 'bg-blue-50 ring-1 ring-blue-400/50'
+      : isDark
+        ? 'hover:bg-slate-800/80'
+        : 'hover:bg-slate-100';
 
   return (
     <div ref={containerRef} className="flex flex-col gap-2 w-full">
@@ -314,14 +366,18 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                   </button>
                 </div>
                 <div className="mt-1 space-y-1">
-                  {history.map((item) => (
+                  {history.map((item, idx) => (
                     <button
                       key={item.id}
+                      ref={(el) => {
+                        itemRefs.current[idx] = el;
+                      }}
                       type="button"
+                      onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => handleChoose(item)}
-                      className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left ${
-                        isDark ? 'hover:bg-slate-800/80' : 'hover:bg-slate-100'
-                      }`}
+                      className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${getItemClass(
+                        idx
+                      )}`}
                     >
                       <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-500" />
                       <div className="min-w-0 flex-1">
@@ -341,14 +397,18 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       内置实体与地理库
                     </div>
-                    {localResults.map((item) => (
+                    {localResults.map((item, idx) => (
                       <button
                         key={item.id}
+                        ref={(el) => {
+                          itemRefs.current[idx] = el;
+                        }}
                         type="button"
+                        onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => handleChoose(item)}
-                        className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left ${
-                          isDark ? 'hover:bg-slate-800/80' : 'hover:bg-slate-100'
-                        }`}
+                        className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${getItemClass(
+                          idx
+                        )}`}
                       >
                         <span
                           className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
@@ -377,24 +437,31 @@ export const SearchBar: React.FC<SearchBarProps> = ({
                       未找到更多远程地名结果
                     </div>
                   )}
-                  {remoteResults.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleChoose(item)}
-                      className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left ${
-                        isDark ? 'hover:bg-slate-800/80' : 'hover:bg-slate-100'
-                      }`}
-                    >
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-medium">{item.name}</div>
-                        <div className="truncate text-[11px] text-slate-400">
-                          {item.subtitle} · ({item.source})
+                  {remoteResults.map((item, idx) => {
+                    const navIdx = localResults.length + idx;
+                    return (
+                      <button
+                        key={item.id}
+                        ref={(el) => {
+                          itemRefs.current[navIdx] = el;
+                        }}
+                        type="button"
+                        onMouseEnter={() => setActiveIndex(navIdx)}
+                        onClick={() => handleChoose(item)}
+                        className={`flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${getItemClass(
+                          navIdx
+                        )}`}
+                      >
+                        <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-medium">{item.name}</div>
+                          <div className="truncate text-[11px] text-slate-400">
+                            {item.subtitle} · ({item.source})
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  ))}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
