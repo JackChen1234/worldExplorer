@@ -7,10 +7,128 @@ import { WORLD_CAPITALS } from '../data/worldCapitals';
 import { fetchJsonWithTimeout as fetchJson } from '../utils/http';
 
 const MAX_SEARCH_CACHE_SIZE = 100;
+const MAX_REVERSE_CACHE_SIZE = 100;
 const searchCache = new Map<string, SearchPlaceResult[]>();
+const reverseCache = new Map<string, ReverseLookupResult>();
+
+async function fetchNominatimSearch(
+  query: string,
+  signal?: AbortSignal
+): Promise<SearchPlaceResult[]> {
+  const osmUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+    query
+  )}&format=jsonv2&limit=5&namedetails=1&accept-language=zh-CN,en`;
+  const osmData = (await fetchJson(osmUrl, 4500, signal)) as Array<{
+    place_id: number;
+    display_name: string;
+    lat: string;
+    lon: string;
+    type?: string;
+    namedetails?: Record<string, string>;
+  }> | null;
+
+  if (!Array.isArray(osmData) || signal?.aborted) return [];
+
+  return osmData.map((item) => {
+    const parts = item.display_name.split(',');
+    const zhName = item.namedetails?.['name:zh'] || item.namedetails?.['name:zh-Hans'];
+    return {
+      id: `osm-${item.place_id}`,
+      name: zhName || parts[0]?.trim() || item.display_name,
+      subtitle: parts.slice(1, 4).join(', ').trim(),
+      lat: Number(item.lat),
+      lng: Number(item.lon),
+      placeType: item.type,
+      source: 'nominatim' as const,
+    };
+  });
+}
+
+async function fetchWikipediaGeoAndEnTitles(
+  query: string,
+  signal?: AbortSignal
+): Promise<{ geoResults: SearchPlaceResult[]; englishTitles: string[] }> {
+  const url = `https://zh.wikipedia.org/w/api.php?action=query&origin=*&format=json&generator=search&gsrsearch=${encodeURIComponent(
+    query
+  )}&gsrlimit=5&prop=coordinates|langlinks|extracts&exintro=1&explaintext=1&exsentences=2&lllang=en`;
+  const data = (await fetchJson(url, 4000, signal)) as {
+    query?: {
+      pages?: Record<
+        string,
+        {
+          pageid: number;
+          title: string;
+          extract?: string;
+          coordinates?: Array<{ lat: number; lon: number }>;
+          langlinks?: Array<{ '*': string }>;
+        }
+      >;
+    };
+  } | null;
+
+  if (!data?.query?.pages || signal?.aborted) {
+    return { geoResults: [], englishTitles: [] };
+  }
+
+  const geoResults: SearchPlaceResult[] = [];
+  const englishTitles: string[] = [];
+
+  for (const page of Object.values(data.query.pages)) {
+    const coord = page.coordinates?.[0];
+    if (coord && Number.isFinite(coord.lat) && Number.isFinite(coord.lon)) {
+      geoResults.push({
+        id: `wiki-${page.pageid}`,
+        name: page.title,
+        subtitle: page.extract?.slice(0, 80) || '维基百科地理词条',
+        lat: coord.lat,
+        lng: coord.lon,
+        placeType: '维基百科地标',
+        source: 'wikipedia',
+      });
+    }
+    const enTitle = page.langlinks?.[0]?.['*'];
+    if (enTitle) englishTitles.push(enTitle);
+  }
+
+  return { geoResults, englishTitles };
+}
 
 /**
- * 按关键词进行多源在线地名检索（ArcGIS 优先，全球模式下自动回退 Photon / OSM Nominatim）
+ * 基于 OSM extratags 构建建筑/地标结构化兜底摘要（用于维基百科无词条时补充信息）
+ */
+export function buildExtratagsFallbackSummary(
+  buildingName: string | undefined,
+  placeType: string | undefined,
+  address: string | undefined,
+  extratags?: Record<string, string>
+): string | undefined {
+  const tags = extratags ?? {};
+  const parts: string[] = [];
+  if (tags.description) {
+    parts.push(tags.description);
+  }
+
+  const meta: string[] = [];
+  if (placeType && placeType !== '地理坐标点') meta.push(`类型：${placeType}`);
+  if (tags.start_date || tags.year_built) {
+    meta.push(`建成年份：${tags.start_date || tags.year_built}`);
+  }
+  if (tags.architect) meta.push(`建筑师：${tags.architect}`);
+  if (tags.height) meta.push(`高度：${tags.height}`);
+  if (tags.length) meta.push(`长度：${tags.length}`);
+  if (tags.operator) meta.push(`运营/管理：${tags.operator}`);
+
+  if (meta.length > 0) {
+    parts.push(meta.join(' · '));
+  }
+  if (parts.length === 0 && buildingName && address) {
+    return `${buildingName}，位于 ${address}。`;
+  }
+  return parts.length > 0 ? parts.join('\n') : undefined;
+}
+
+/**
+ * 按关键词进行多源在线地名检索（ArcGIS 优先，全球模式下自动回退 Photon / OSM Nominatim / Wikipedia 中英跨语言检索）
  * @param keyword 搜索关键词（至少 2 个字符）
  * @param networkMode 网络模式：'cn' 模式下跳过国内不可达的海外回退源以避免长超时
  * @param signal 可选外部取消信号，防止输入防抖后的并发竞态
@@ -90,32 +208,18 @@ export async function searchPlacesByKeyword(
 
   // 3. OSM Nominatim 回退（国内模式跳过）
   if (networkMode === 'global' && results.length === 0 && !signal?.aborted) {
-    const osmUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
-      q
-    )}&format=json&limit=5&accept-language=zh-CN,en`;
-    const osmData = (await fetchJson(osmUrl, 4500, signal)) as Array<{
-      place_id: number;
-      display_name: string;
-      lat: string;
-      lon: string;
-      type?: string;
-    }> | null;
+    const osmResults = await fetchNominatimSearch(q, signal);
+    results.push(...osmResults);
+  }
 
-    if (signal?.aborted) return [];
-
-    if (Array.isArray(osmData)) {
-      for (const item of osmData) {
-        const parts = item.display_name.split(',');
-        results.push({
-          id: `osm-${item.place_id}`,
-          name: parts[0]?.trim() || item.display_name,
-          subtitle: parts.slice(1, 4).join(', ').trim(),
-          lat: Number(item.lat),
-          lng: Number(item.lon),
-          placeType: item.type,
-          source: 'nominatim',
-        });
-      }
+  // 4. Wikipedia 中→英跨语言回退（提升中文搜海外地标命中率，国内模式跳过）
+  if (networkMode === 'global' && results.length === 0 && !signal?.aborted) {
+    const wikiData = await fetchWikipediaGeoAndEnTitles(q, signal);
+    if (wikiData.geoResults.length > 0) {
+      results.push(...wikiData.geoResults);
+    } else if (wikiData.englishTitles.length > 0 && !signal?.aborted) {
+      const enOsmResults = await fetchNominatimSearch(wikiData.englishTitles[0], signal);
+      results.push(...enOsmResults);
     }
   }
 
@@ -132,7 +236,7 @@ export async function searchPlacesByKeyword(
 }
 
 /**
- * 坐标逆地理编码：解析地名、行政区、国家代码及中文维基简介
+ * 坐标逆地理编码：解析地名、行政区、国家代码、中文维基简介及 OSM 建筑元信息
  * @param lat 纬度
  * @param lng 经度
  * @param networkMode 网络模式
@@ -144,14 +248,19 @@ export async function reverseLookupLocation(
   networkMode: MapNetworkMode = 'global',
   signal?: AbortSignal
 ): Promise<ReverseLookupResult> {
+  const revKey = `${networkMode}:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cached = reverseCache.get(revKey);
+  if (cached) return cached;
+
   const arcgisUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?location=${lng},${lat}&langCode=ZH&f=pjson`;
-  const osmUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=zh-CN,en`;
+  const osmUrl = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&zoom=18&format=jsonv2&addressdetails=1&extratags=1&namedetails=1&accept-language=zh-CN,en`;
 
   const [arcgisData, osmData] = await Promise.all([
     fetchJson(arcgisUrl, 4500, signal) as Promise<{
       address?: {
         Match_addr?: string;
         LongLabel?: string;
+        PlaceName?: string;
         City?: string;
         Region?: string;
         CntryName?: string;
@@ -164,6 +273,8 @@ export async function reverseLookupLocation(
           name?: string;
           display_name?: string;
           type?: string;
+          namedetails?: Record<string, string>;
+          extratags?: Record<string, string>;
           address?: {
             city?: string;
             town?: string;
@@ -175,16 +286,19 @@ export async function reverseLookupLocation(
   ]);
 
   const name =
+    osmData?.namedetails?.['name:zh'] ||
+    osmData?.namedetails?.['name:zh-Hans'] ||
     osmData?.name ||
+    arcgisData?.address?.PlaceName ||
     arcgisData?.address?.City ||
     osmData?.address?.city ||
     osmData?.address?.town ||
     arcgisData?.address?.Match_addr ||
     `坐标 (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
 
+  const address = arcgisData?.address?.LongLabel || osmData?.display_name;
   const subtitle =
-    arcgisData?.address?.LongLabel ||
-    osmData?.display_name ||
+    address ||
     [arcgisData?.address?.Region, arcgisData?.address?.CntryName].filter(Boolean).join(' · ') ||
     `${lat.toFixed(4)}°, ${lng.toFixed(4)}°`;
 
@@ -193,21 +307,37 @@ export async function reverseLookupLocation(
   let wikiSummary: string | undefined;
   let wikiUrl: string | undefined;
 
-  const wikiTarget = osmData?.address?.city || osmData?.name || arcgisData?.address?.City;
-  if (networkMode === 'global' && wikiTarget && !signal?.aborted) {
-    const wikiRes = (await fetchJson(
-      `https://zh.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTarget)}`,
-      3500,
-      signal
-    )) as {
-      extract?: string;
-      content_urls?: { desktop?: { page?: string } };
-    } | null;
+  if (networkMode === 'global' && !signal?.aborted) {
+    const wikiTag = osmData?.extratags?.wikipedia;
+    let wikiLang = 'zh';
+    let wikiTitle = osmData?.address?.city || osmData?.name || arcgisData?.address?.City;
 
-    if (wikiRes?.extract) {
-      wikiSummary = wikiRes.extract;
-      wikiUrl = wikiRes.content_urls?.desktop?.page;
+    if (wikiTag && wikiTag.includes(':')) {
+      const idx = wikiTag.indexOf(':');
+      wikiLang = wikiTag.slice(0, idx) || 'zh';
+      wikiTitle = wikiTag.slice(idx + 1);
     }
+
+    if (wikiTitle) {
+      const wikiRes = (await fetchJson(
+        `https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`,
+        3500,
+        signal
+      )) as {
+        extract?: string;
+        content_urls?: { desktop?: { page?: string } };
+      } | null;
+
+      if (wikiRes?.extract) {
+        wikiSummary = wikiRes.extract;
+        wikiUrl = wikiRes.content_urls?.desktop?.page;
+      }
+    }
+  }
+
+  // 若无维基简介，用 OSM extratags（建成年份、建筑师、高度、长度等）生成结构化摘要
+  if (!wikiSummary) {
+    wikiSummary = buildExtratagsFallbackSummary(name, placeType, address, osmData?.extratags);
   }
 
   const countryName =
@@ -227,16 +357,26 @@ export async function reverseLookupLocation(
     if (matched) countryCode = matched.countryCode;
   }
 
-  return {
+  const result: ReverseLookupResult = {
     name,
     subtitle,
     lat,
     lng,
     placeType,
-    address: arcgisData?.address?.LongLabel || osmData?.display_name,
+    address,
     countryName,
     countryCode,
     wikiSummary,
     wikiUrl,
   };
+
+  if (!signal?.aborted) {
+    if (reverseCache.size >= MAX_REVERSE_CACHE_SIZE) {
+      const oldestKey = reverseCache.keys().next().value;
+      if (oldestKey !== undefined) reverseCache.delete(oldestKey);
+    }
+    reverseCache.set(revKey, result);
+  }
+
+  return result;
 }

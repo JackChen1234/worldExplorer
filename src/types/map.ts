@@ -185,18 +185,39 @@ export interface TeamScheduleGame {
   matchedEntityId?: string;
 }
 
+export interface PlayerContractYear {
+  year: number;
+  salary: number;
+}
+
+export interface PlayerInjuryDetail {
+  status: string;
+  statusZh: string;
+  part?: string;
+  detail?: string;
+  returnDate?: string;
+  shortComment?: string;
+  longComment?: string;
+  updatedAt?: string;
+}
+
 export interface RosterPlayer {
   id: string;
   fullName: string;
   jersey?: string;
   position?: string;
   age?: number;
+  experience?: number;
   height?: string;
   weight?: string;
+  college?: string;
+  birthPlace?: string;
   salary?: number;
+  contracts?: PlayerContractYear[];
   headshot?: string;
   injuryStatus?: string;
   injuryDetail?: string;
+  injuryInfo?: PlayerInjuryDetail;
 }
 
 export interface StandingEntry {
@@ -208,6 +229,7 @@ export interface StandingEntry {
   winPct?: string;
   points?: number;
   rank?: number;
+  playoffSeed?: number;
   groupName?: string;
   matchedEntityId?: string;
 }

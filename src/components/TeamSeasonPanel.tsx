@@ -173,6 +173,27 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
     });
   }, [roster, playerQuery, injuredOnly]);
 
+  const { totalPayroll, injuredCount } = useMemo(() => {
+    let payroll = 0;
+    let injured = 0;
+    for (const p of roster) {
+      if (p.salary && p.salary > 0) payroll += p.salary;
+      if (p.injuryStatus) injured += 1;
+    }
+    return { totalPayroll: payroll, injuredCount: injured };
+  }, [roster]);
+
+  const groupedStandings = useMemo(() => {
+    const groups = new Map<string, StandingEntry[]>();
+    for (const row of standings) {
+      const key = row.groupName || '联盟总排名';
+      const list = groups.get(key) ?? [];
+      list.push(row);
+      groups.set(key, list);
+    }
+    return Array.from(groups.entries());
+  }, [standings]);
+
   const boxClass = isDark
     ? 'border-slate-800 bg-slate-950/60'
     : 'border-slate-200 bg-slate-50/90';
@@ -295,6 +316,21 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
 
           {tab === 'roster' && (
             <div className="space-y-2">
+              {totalPayroll > 0 && (
+                <div
+                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    isDark
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  }`}
+                >
+                  <span>全队公开薪资总计（{roster.length} 人）</span>
+                  <span className="font-mono font-semibold">
+                    ${(totalPayroll / 1_000_000).toFixed(2)}M
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center gap-2">
                 <div
                   className={`flex flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 ${
@@ -319,7 +355,7 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setInjuredOnly((v) => !v)}
-                  className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] transition ${
+                  className={`flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] transition ${
                     injuredOnly
                       ? isDark
                         ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
@@ -330,7 +366,7 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
                   }`}
                 >
                   <AlertTriangle className="h-3 w-3" />
-                  仅看伤病
+                  伤病{injuredCount > 0 ? ` (${injuredCount})` : ''}
                 </button>
               </div>
 
@@ -345,13 +381,13 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => setSelectedPlayer(p)}
-                      className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-left transition ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
                         isDark
                           ? 'border-slate-800/80 bg-slate-950/50 hover:border-slate-700 hover:bg-slate-800/60'
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className={`w-7 text-center font-mono text-xs font-bold ${mutedText}`}>
                           #{p.jersey || '-'}
                         </span>
@@ -361,10 +397,13 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
                           </div>
                           <div className={`text-[10px] ${mutedText}`}>
                             {p.position || '-'} {p.height ? `· ${p.height}` : ''}
+                            {p.salary && p.salary > 0
+                              ? ` · $${(p.salary / 1_000_000).toFixed(1)}M`
+                              : ''}
                           </div>
                         </div>
                       </div>
-                      {p.injuryStatus && (
+                      {(p.injuryInfo?.statusZh || p.injuryStatus) && (
                         <span
                           className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
                             isDark
@@ -372,7 +411,7 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
                               : 'bg-amber-100 text-amber-700'
                           }`}
                         >
-                          {p.injuryStatus}
+                          {p.injuryInfo?.statusZh ?? p.injuryStatus}
                         </span>
                       )}
                     </button>
@@ -383,50 +422,65 @@ export const TeamSeasonPanel: React.FC<TeamSeasonPanelProps> = ({
           )}
 
           {tab === 'standings' && (
-            <div className="max-h-[260px] space-y-1 overflow-y-auto pr-1">
-              {standings.length === 0 ? (
+            <div className="max-h-[260px] space-y-2.5 overflow-y-auto pr-1">
+              {groupedStandings.length === 0 ? (
                 <div className={`py-4 text-center text-xs ${mutedText}`}>
                   暂无排名数据
                 </div>
               ) : (
-                standings.slice(0, 20).map((row, idx) => {
-                  const matched = row.matchedEntityId
-                    ? allEntities.find((e) => e.id === row.matchedEntityId)
-                    : undefined;
-                  const isCurrent = matched?.id === entity.id;
-                  return (
+                groupedStandings.map(([groupName, rows]) => (
+                  <div key={groupName} className="space-y-1">
                     <div
-                      key={`${row.teamAbbr}-${idx}`}
-                      onClick={() => matched && onFocusEntity(matched)}
-                      className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
-                        isCurrent
-                          ? isDark
-                            ? 'border border-sky-500/50 bg-sky-500/15 text-sky-200'
-                            : 'border border-blue-400/70 bg-blue-50 text-blue-800'
-                          : isDark
-                            ? 'bg-slate-950/50 text-slate-300'
-                            : 'bg-white border border-slate-200/80 text-slate-700'
-                      } ${
-                        matched
-                          ? isDark
-                            ? 'cursor-pointer hover:bg-slate-800/80'
-                            : 'cursor-pointer hover:bg-slate-100'
-                          : ''
-                      }`}
+                      className={`px-1 text-[10px] font-semibold uppercase tracking-wide ${mutedText}`}
                     >
-                      <div className="flex items-center gap-2 truncate">
-                        <span className={`w-5 font-mono text-[11px] ${mutedText}`}>
-                          {row.rank ?? idx + 1}
-                        </span>
-                        <span className="truncate font-medium">{row.teamName}</span>
-                      </div>
-                      <span className={`shrink-0 font-mono text-[11px] ${mutedText}`}>
-                        {row.wins}W-{row.losses}L
-                        {row.winPct ? ` (${row.winPct})` : ''}
-                      </span>
+                      {groupName}
                     </div>
-                  );
-                })
+                    {rows.map((row, idx) => {
+                      const matched = row.matchedEntityId
+                        ? allEntities.find((e) => e.id === row.matchedEntityId)
+                        : undefined;
+                      const isCurrent = matched?.id === entity.id;
+                      const displayRank = row.playoffSeed ?? row.rank ?? idx + 1;
+                      return (
+                        <div
+                          key={`${groupName}-${row.teamAbbr}-${idx}`}
+                          onClick={() => matched && onFocusEntity(matched)}
+                          className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+                            isCurrent
+                              ? isDark
+                                ? 'border border-sky-500/50 bg-sky-500/15 text-sky-200'
+                                : 'border border-blue-400/70 bg-blue-50 text-blue-800'
+                              : isDark
+                                ? 'bg-slate-950/50 text-slate-300'
+                                : 'border border-slate-200/80 bg-white text-slate-700'
+                          } ${
+                            matched
+                              ? isDark
+                                ? 'cursor-pointer hover:bg-slate-800/80'
+                                : 'cursor-pointer hover:bg-slate-100'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className={`w-5 font-mono text-[11px] ${mutedText}`}>
+                              {displayRank}
+                            </span>
+                            <span className="truncate font-medium">{row.teamName}</span>
+                          </div>
+                          <span className={`shrink-0 font-mono text-[11px] ${mutedText}`}>
+                            {row.wins}W-{row.losses}L
+                            {row.ties !== undefined && row.ties > 0 ? `-${row.ties}T` : ''}
+                            {row.points !== undefined
+                              ? ` · ${row.points}pts`
+                              : row.winPct
+                                ? ` (${row.winPct})`
+                                : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
               )}
             </div>
           )}

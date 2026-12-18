@@ -96,7 +96,19 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 )}
                 {player.height && <span>{player.height}</span>}
                 {player.weight && <span>{player.weight}</span>}
+                {player.age !== undefined && (
+                  <span>
+                    {player.age} 岁
+                    {player.experience !== undefined ? ` · ${player.experience} 年球龄` : ''}
+                  </span>
+                )}
               </div>
+              {(player.college || player.birthPlace) && (
+                <div className={`mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] ${mutedText}`}>
+                  {player.college && <span>院校：{player.college}</span>}
+                  {player.birthPlace && <span>出生地：{player.birthPlace}</span>}
+                </div>
+              )}
             </div>
           </div>
 
@@ -114,9 +126,9 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
         </div>
 
         {/* 伤病状态 */}
-        {player.injuryStatus && (
+        {(player.injuryInfo || player.injuryStatus) && (
           <div
-            className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+            className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${
               isDark
                 ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
                 : 'border-amber-300 bg-amber-50 text-amber-800'
@@ -127,38 +139,81 @@ export const PlayerDetailModal: React.FC<PlayerDetailModalProps> = ({
                 isDark ? 'text-amber-400' : 'text-amber-600'
               }`}
             />
-            <div>
-              <div className="font-semibold">伤病状态：{player.injuryStatus}</div>
-              {player.injuryDetail && (
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">
+                  伤病状态：{player.injuryInfo?.statusZh ?? player.injuryStatus}
+                </span>
+                {player.injuryInfo?.updatedAt && (
+                  <span className={`text-[10px] ${isDark ? 'text-amber-200/70' : 'text-amber-700/80'}`}>
+                    更新于 {player.injuryInfo.updatedAt}
+                  </span>
+                )}
+              </div>
+              {(player.injuryInfo?.part || player.injuryInfo?.returnDate) && (
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+                  {player.injuryInfo.part && (
+                    <span>
+                      部位：{player.injuryInfo.part}
+                      {player.injuryInfo.detail ? ` (${player.injuryInfo.detail})` : ''}
+                    </span>
+                  )}
+                  {player.injuryInfo.returnDate && (
+                    <span>预计复出：{player.injuryInfo.returnDate}</span>
+                  )}
+                </div>
+              )}
+              {(player.injuryInfo?.longComment ||
+                player.injuryInfo?.shortComment ||
+                player.injuryDetail) && (
                 <div
-                  className={`mt-0.5 text-[11px] ${
+                  className={`text-[11px] leading-relaxed ${
                     isDark ? 'text-amber-200/80' : 'text-amber-700'
                   }`}
                 >
-                  {player.injuryDetail}
+                  {player.injuryInfo?.longComment ??
+                    player.injuryInfo?.shortComment ??
+                    player.injuryDetail}
                 </div>
               )}
             </div>
           </div>
         )}
 
-        {/* 薪资 */}
-        <div
-          className={`mt-3 flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs ${subBoxClass}`}
-        >
-          <span className={`flex items-center gap-1.5 ${mutedText}`}>
-            <DollarSign
-              className={`h-3.5 w-3.5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}
-            />
-            合约薪资
-          </span>
-          <span
-            className={`font-mono font-semibold ${
-              isDark ? 'text-emerald-300' : 'text-emerald-700'
-            }`}
-          >
-            {formatSalaryUsd(salary)}
-          </span>
+        {/* 合同与薪资 */}
+        <div className={`mt-3 rounded-xl border px-3 py-2.5 text-xs ${subBoxClass}`}>
+          <div className="flex items-center justify-between">
+            <span className={`flex items-center gap-1.5 ${mutedText}`}>
+              <DollarSign
+                className={`h-3.5 w-3.5 ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}
+              />
+              {player.contracts?.length ? '合同与年薪明细' : '合约薪资'}
+            </span>
+            <span
+              className={`font-mono font-semibold ${
+                isDark ? 'text-emerald-300' : 'text-emerald-700'
+              }`}
+            >
+              {formatSalaryUsd(salary)}
+            </span>
+          </div>
+          {player.contracts && player.contracts.length > 1 && (
+            <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-500/20 pt-2">
+              {player.contracts.slice(0, 5).map((c) => (
+                <div
+                  key={c.year}
+                  className={`flex items-center justify-between rounded-lg px-2 py-1 text-[11px] ${
+                    isDark ? 'bg-slate-900/80 text-slate-300' : 'bg-white text-slate-700'
+                  }`}
+                >
+                  <span className={mutedText}>{c.year} 赛季</span>
+                  <span className="font-mono font-medium">
+                    ${(c.salary / 1_000_000).toFixed(2)}M
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* 赛季技术统计 */}

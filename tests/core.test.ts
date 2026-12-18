@@ -18,7 +18,9 @@ import {
   formatSalaryUsd,
   resolveEspnLeaguePath,
   resolveEspnTeamAbbr,
+  translateInjuryStatus,
 } from '../src/services/sportsService';
+import { buildExtratagsFallbackSummary } from '../src/services/geocodeService';
 import { ENTITY_BY_ID, MAP_ENTITIES } from '../src/data/entities';
 import type { MapEntity } from '../src/types/map';
 
@@ -162,4 +164,24 @@ test('data.MAP_ENTITIES 实体库完整、无重复 ID 且坐标合法', () => {
     assert.ok(entity.lat >= -90 && entity.lat <= 90, `实体 ${entity.id} 纬度越界: ${entity.lat}`);
     assert.ok(entity.lng >= -180 && entity.lng <= 180, `实体 ${entity.id} 经度越界: ${entity.lng}`);
   }
+});
+
+test('sportsService.translateInjuryStatus 与 geocodeService.buildExtratagsFallbackSummary 行为正确', () => {
+  assert.equal(translateInjuryStatus('Out'), '缺阵 (Out)');
+  assert.equal(translateInjuryStatus('Day-To-Day'), '每日观察 (DTD)');
+  assert.equal(translateInjuryStatus('Questionable'), '出战成疑 (Q)');
+  assert.equal(translateInjuryStatus('IR'), '伤病名单 (IR)');
+
+  const summary = buildExtratagsFallbackSummary(
+    '金门大桥',
+    'bridge',
+    'San Francisco, CA',
+    { year_built: '1937', architect: 'Joseph Strauss', length: '2737 m' }
+  );
+  assert.ok(summary?.includes('建成年份：1937'));
+  assert.ok(summary?.includes('建筑师：Joseph Strauss'));
+  assert.ok(summary?.includes('长度：2737 m'));
+
+  const fallback = buildExtratagsFallbackSummary('测试地标', '地理坐标点', '北京市朝阳区', {});
+  assert.equal(fallback, '测试地标，位于 北京市朝阳区。');
 });

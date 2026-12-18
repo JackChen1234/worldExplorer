@@ -1,6 +1,8 @@
 import type {
   LayerCategory,
   MapEntity,
+  PlayerContractYear,
+  PlayerInjuryDetail,
   PlayerOverview,
   RosterPlayer,
   ScoreboardGame,
@@ -192,7 +194,63 @@ export async function fetchTeamSchedule(
   });
 }
 
-/** 获取球队大名单与联盟伤病状态（阵容与全联盟伤病分别缓存 5 分钟） */
+/** 将 ESPN 伤病状态英文文案映射为简洁中文标签 */
+export function translateInjuryStatus(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  if (!s) return '休战';
+  if (s === 'out' || s.includes('out')) return '缺阵 (Out)';
+  if (s.includes('day-to-day') || s.includes('dtd')) return '每日观察 (DTD)';
+  if (s.includes('questionable')) return '出战成疑 (Q)';
+  if (s.includes('doubtful')) return '大概率缺阵 (D)';
+  if (s.includes('probable')) return '大概率出战 (P)';
+  if (s.includes('injured reserve') || s === 'ir') return '伤病名单 (IR)';
+  if (s.includes('suspend')) return '禁赛 (Susp)';
+  if (s.includes('rest')) return '轮休 (Rest)';
+  return raw;
+}
+
+function formatShortDate(iso?: string): string | undefined {
+  if (!iso) return undefined;
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+    return d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+function buildRecentDateRangeParam(daysBack = 3, daysAhead = 3): string {
+  const fmt = (offsetDays: number) => {
+    const d = new Date(Date.now() + offsetDays * 86_400_000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}${m}${day}`;
+  };
+  return `${fmt(-daysBack)}-${fmt(daysAhead)}`;
+}
+
+interface RawEspnAthlete {
+  id?: string;
+  fullName?: string;
+  displayName?: string;
+  jersey?: string;
+  position?: { abbreviation?: string };
+  age?: number;
+  experience?: { years?: number };
+  displayHeight?: string;
+  displayWeight?: string;
+  college?: { name?: string };
+  birthPlace?: { city?: string; state?: string; country?: string };
+  contract?: { salary?: number };
+  contracts?: Array<{ salary?: number; season?: { year?: number } }>;
+  headshot?: { href?: string };
+  injuries?: Array<{ status?: string; longComment?: string; shortComment?: string }>;
+  items?: RawEspnAthlete[];
+}
+
+/** 获取球队大名单、多年合同与结构化伤病详情（按公开年薪降序排列，内置 5 分钟缓存） */
 export async function fetchTeamRoster(
   entity: MapEntity,
   signal?: AbortSignal
@@ -214,80 +272,131 @@ export async function fetchTeamRoster(
     ),
   ]);
 
-  const injuryMap = new Map<string, { status?: string; detail?: string }>();
+  const injuryById = new Map<string, PlayerInjuryDetail>();
+  const injuryByName = new Map<string, PlayerInjuryDetail>();
   const injData = injuriesRes as {
     injuries?: Array<{
       injuries?: Array<{
-        athlete?: { id?: string };
+        athlete?: { id?: string; displayName?: string };
         status?: string;
         shortComment?: string;
+        longComment?: string;
+        date?: string;
+        details?: {
+          type?: string;
+          location?: string;
+          detail?: string;
+          side?: string;
+          returnDate?: string;
+        };
       }>;
     }>;
   } | null;
 
   injData?.injuries?.forEach((teamInj) => {
     teamInj.injuries?.forEach((item) => {
+      const status = item.status?.trim();
+      if (!status) return;
+      const d = item.details;
+      const part = [d?.side, d?.type || d?.location].filter(Boolean).join(' ') || undefined;
+      const info: PlayerInjuryDetail = {
+        status,
+        statusZh: translateInjuryStatus(status),
+        part,
+        detail: d?.detail || undefined,
+        returnDate: d?.returnDate || undefined,
+        shortComment: item.shortComment || undefined,
+        longComment: item.longComment || undefined,
+        updatedAt: formatShortDate(item.date),
+      };
       if (item.athlete?.id) {
-        injuryMap.set(item.athlete.id, {
-          status: item.status,
-          detail: item.shortComment,
-        });
+        injuryById.set(item.athlete.id, info);
+      }
+      if (item.athlete?.displayName) {
+        injuryByName.set(item.athlete.displayName.toLowerCase(), info);
       }
     });
   });
 
-  const rData = rosterRes as {
-    athletes?: Array<{
-      id?: string;
-      fullName?: string;
-      jersey?: string;
-      position?: { abbreviation?: string };
-      age?: number;
-      displayHeight?: string;
-      displayWeight?: string;
-      contract?: { salary?: number };
-      headshot?: { href?: string };
-      items?: Array<{
-        id: string;
-        fullName: string;
-        jersey?: string;
-        position?: { abbreviation?: string };
-        age?: number;
-        displayHeight?: string;
-        displayWeight?: string;
-        contract?: { salary?: number };
-        headshot?: { href?: string };
-      }>;
-    }>;
-  } | null;
-
+  const rData = rosterRes as { athletes?: RawEspnAthlete[] } | null;
   if (!rData?.athletes?.length) return [];
 
+  const currentYear = new Date().getFullYear();
   const players: RosterPlayer[] = [];
+
   for (const entry of rData.athletes) {
     const list = Array.isArray(entry.items) ? entry.items : [entry];
     for (const p of list) {
-      if (!p.id || !p.fullName) continue;
-      const inj = injuryMap.get(p.id);
+      const fullName = p.fullName || p.displayName;
+      if (!p.id || !fullName) continue;
+
+      const contracts: PlayerContractYear[] = Array.isArray(p.contracts)
+        ? p.contracts
+            .filter((c): c is { salary: number; season?: { year?: number } } =>
+              typeof c.salary === 'number' && c.salary > 0
+            )
+            .map((c) => ({
+              year: c.season?.year ?? currentYear,
+              salary: c.salary,
+            }))
+            .sort((a, b) => a.year - b.year)
+        : [];
+
+      const activeContract =
+        contracts.find((c) => c.year === currentYear || c.year === currentYear + 1) ?? contracts[0];
+      const salary = p.contract?.salary ?? activeContract?.salary;
+
+      const leagueInj = injuryById.get(p.id) ?? injuryByName.get(fullName.toLowerCase());
+      const inlineInj = p.injuries?.[0];
+      const injuryInfo: PlayerInjuryDetail | undefined =
+        leagueInj ??
+        (inlineInj?.status
+          ? {
+              status: inlineInj.status,
+              statusZh: translateInjuryStatus(inlineInj.status),
+              shortComment: inlineInj.shortComment,
+              longComment: inlineInj.longComment,
+            }
+          : undefined);
+
+      const birthPlace = p.birthPlace
+        ? [p.birthPlace.city, p.birthPlace.state || p.birthPlace.country]
+            .filter(Boolean)
+            .join(', ')
+        : undefined;
+
       players.push({
         id: p.id,
-        fullName: p.fullName,
+        fullName,
         jersey: p.jersey,
         position: p.position?.abbreviation,
         age: p.age,
+        experience: p.experience?.years,
         height: p.displayHeight,
         weight: p.displayWeight,
-        salary: p.contract?.salary,
+        college: p.college?.name,
+        birthPlace: birthPlace || undefined,
+        salary,
+        contracts: contracts.length > 0 ? contracts : undefined,
         headshot: p.headshot?.href,
-        injuryStatus: inj?.status,
-        injuryDetail: inj?.detail,
+        injuryStatus: injuryInfo?.status,
+        injuryDetail: injuryInfo?.longComment ?? injuryInfo?.shortComment,
+        injuryInfo,
       });
     }
   }
+
+  // 按公开年薪降序排列，无薪资信息时按球衣号码升序
+  players.sort((a, b) => {
+    const salDiff = (b.salary ?? 0) - (a.salary ?? 0);
+    if (salDiff !== 0) return salDiff;
+    return Number(a.jersey || 999) - Number(b.jersey || 999);
+  });
+
   return players;
 }
 
-/** 获取联赛分区积分榜（内置 5 分钟缓存） */
+/** 获取联赛分区积分榜（支持单表/多分区与季后赛种子解析，内置 5 分钟缓存） */
 export async function fetchLeagueStandings(
   category: LayerCategory,
   allEntities: MapEntity[],
@@ -298,22 +407,30 @@ export async function fetchLeagueStandings(
   if (!path) return [];
 
   const url = `https://site.api.espn.com/apis/v2/sports/${path}/standings`;
+  type StandingsGroupRaw = {
+    name?: string;
+    standings?: {
+      entries?: Array<{
+        team?: { abbreviation?: string; displayName?: string };
+        stats?: Array<{ name?: string; value?: number; displayValue?: string }>;
+      }>;
+    };
+  };
   const data = (await fetchEspnJson(url, 5 * 60 * 1000, signal)) as {
-    children?: Array<{
-      name?: string;
-      standings?: {
-        entries?: Array<{
-          team?: { abbreviation?: string; displayName?: string };
-          stats?: Array<{ name?: string; value?: number; displayValue?: string }>;
-        }>;
-      };
-    }>;
+    children?: StandingsGroupRaw[];
+    standings?: StandingsGroupRaw['standings'];
   } | null;
 
-  if (!data?.children?.length) return [];
+  const groups: StandingsGroupRaw[] = data?.children?.length
+    ? data.children
+    : data?.standings
+      ? [{ name: '联盟总排名', standings: data.standings }]
+      : [];
+
+  if (!groups.length) return [];
 
   const rows: StandingEntry[] = [];
-  for (const group of data.children) {
+  for (const group of groups) {
     const entries = group.standings?.entries ?? [];
     entries.forEach((entry, idx) => {
       const statsMap = new Map<string, { value?: number; display?: string }>();
@@ -323,6 +440,7 @@ export async function fetchLeagueStandings(
 
       const abbr = entry.team?.abbreviation || '';
       const name = entry.team?.displayName || '';
+      const seedRaw = statsMap.get('playoffSeed')?.value;
       rows.push({
         teamName: name,
         teamAbbr: abbr,
@@ -332,6 +450,7 @@ export async function fetchLeagueStandings(
         winPct: statsMap.get('winPercent')?.display,
         points: statsMap.get('points')?.value,
         rank: idx + 1,
+        playoffSeed: typeof seedRaw === 'number' && seedRaw > 0 ? Math.round(seedRaw) : undefined,
         groupName: group.name,
         matchedEntityId: matchEntityByAbbrOrName(abbr, name, category, allEntities),
       });
@@ -341,7 +460,7 @@ export async function fetchLeagueStandings(
   return rows;
 }
 
-/** 获取联赛近期/实时赛程比分（内置 2 分钟缓存） */
+/** 获取联赛近期/实时赛程比分（默认接口为空时自动回退至近 7 天日期区间，内置 2 分钟缓存） */
 export async function fetchLeagueScoreboard(
   category: LayerCategory,
   allEntities: MapEntity[],
@@ -350,8 +469,7 @@ export async function fetchLeagueScoreboard(
   const path = resolveEspnLeaguePath(category);
   if (!path) return [];
 
-  const url = `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard`;
-  const data = (await fetchEspnJson(url, 2 * 60 * 1000, signal)) as {
+  type ScoreboardResponse = {
     events?: Array<{
       id: string;
       date: string;
@@ -364,7 +482,20 @@ export async function fetchLeagueScoreboard(
         }>;
       }>;
     }>;
-  } | null;
+  };
+
+  const baseUrl = `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard`;
+  let data = (await fetchEspnJson(baseUrl, 2 * 60 * 1000, signal)) as ScoreboardResponse | null;
+
+  // 休赛日或国际足球周中无当日赛程时，回退拉取近 7 天赛程窗口
+  if (!data?.events?.length) {
+    const range = buildRecentDateRangeParam(3, 3);
+    data = (await fetchEspnJson(
+      `${baseUrl}?dates=${range}`,
+      2 * 60 * 1000,
+      signal
+    )) as ScoreboardResponse | null;
+  }
 
   if (!data?.events?.length) return [];
 
